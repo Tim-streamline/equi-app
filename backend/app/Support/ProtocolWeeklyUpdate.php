@@ -3,48 +3,59 @@
 namespace App\Support;
 
 use App\Models\Protocol;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
  * The owner's weekly update ("weekupdate") of a running plan.
  *
- * - It opens on the update day of a protocol week (customer_settings.weekly_update_day, default day 7)
+ * - It opens on the configured day of each seven-plan-day period (customer_settings.weekly_update_day, default day 7)
  *   and stays open until it is filled in, also after the next week has started.
  * - Only the latest week counts: once a later week's update day has passed, an older unfilled week lapses.
- * - A week whose update day fell while the plan was inactive lapses.
- * - The last week with an update is three weeks before the end of the plan; after it the evaluation follows.
+ * - Paused days delay the next update. Updates continue through the final week and its extensions.
  */
 class ProtocolWeeklyUpdate
 {
-    /** Weeks at the end of a plan without a weekly update. */
-    public const WEEKS_WITHOUT_UPDATE_AT_END = 3;
+    /** Before the plan-clock migration, the final three weeks had no new updates. */
+    private const LEGACY_WEEKS_WITHOUT_UPDATE_AT_END = 3;
 
     /**
-     * The week number whose update is open now, or null.
+     * The most recent eligible update, with its storage key and the plan week the owner saw on its due date.
      *
-     * @param  array{start: ?CarbonImmutable, day: int, totalWeeks: int, running: bool}  $progress  HorseDashboard::progress()
+     * @return array{period: int, week: int}|null
      */
-    public function openWeek(Protocol $protocol, array $progress, CarbonImmutable $now): ?int
+    public function openUpdate(Protocol $protocol, ProtocolClock $clock): ?array
     {
-        if ($protocol->status !== 'active' || ! $progress['running'] || ! $progress['start'] || $progress['day'] < 1) {
+        if ($protocol->status !== 'active' || $clock->totalWeeks < 1 || ! $clock->started() || $clock->finished()) {
             return null;
         }
         $updateDay = (int) ($protocol->customer_settings['weekly_update_day'] ?? 7);
-        $week = (int) ceil($progress['day'] / 7);
-        $dayOfWeek = ($progress['day'] - 1) % 7 + 1;
-        // The latest week whose update day has been reached, but never past the last week with an update.
-        $latest = min($dayOfWeek >= $updateDay ? $week : $week - 1, $progress['totalWeeks'] - self::WEEKS_WITHOUT_UPDATE_AT_END);
-        if ($latest < 1) {
-            return null;
+        $cutover = $protocol->minimum_gifts_from?->toDateString();
+        $days = 0;
+        $due = null;
+        foreach ($clock->start->daysUntil($clock->today) as $day) {
+            $date = $day->toDateString();
+            // Keep historical calendar-week keys for updates already recorded before the plan-clock migration.
+            $legacy = $cutover !== null && $date < $cutover;
+            $shownWeek = $clock->weekOn($date);
+            if (! $legacy && $shownWeek === null) {
+                continue;
+            }
+            $days++;
+            if (($days - 1) % 7 + 1 !== $updateDay) {
+                continue;
+            }
+            $period = intdiv($days - 1, 7) + 1;
+            $week = $legacy ? $period : $shownWeek;
+            if (! $legacy || $week <= $clock->totalWeeks - self::LEGACY_WEEKS_WITHOUT_UPDATE_AT_END) {
+                $due = ['period' => $period, 'week' => $week, 'date' => $date];
+            }
         }
-        $date = $progress['start']->addDays(($latest - 1) * 7 + $updateDay - 1)->toDateString();
-        if (! $this->activeOn($protocol, $date)) {
+        if ($due === null || ! $this->activeOn($protocol, $due['date'])) {
             return null;
         }
 
-        return DB::table('protocol_weekly_updates')->where('protocol_id', $protocol->id)->where('week_number', $latest)->exists()
-            ? null : $latest;
+        return DB::table('protocol_weekly_updates')->where('protocol_id', $protocol->id)->where('week_number', $due['period'])->exists()
+            ? null : ['period' => $due['period'], 'week' => $due['week']];
     }
 
     /** An active interval includes both transition days. Legacy plans may only have recorded closures. */

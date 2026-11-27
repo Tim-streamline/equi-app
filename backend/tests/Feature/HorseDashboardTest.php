@@ -39,6 +39,8 @@ class HorseDashboardTest extends TestCase
         $this->protocol = $this->horse->protocols()->create([
             'protocol_template_id' => $template->id, 'title' => 'Personal protocol',
             'status' => 'active', 'published_at' => now()->subDay(), 'started_at' => '2026-08-15',
+            // These tests are not about the minimum per week (ProtocolPlanClockTest): every day counts as given.
+            'minimum_gifts_from' => '2027-01-01',
             'total_weeks' => 4, 'current_week' => 1,
         ]);
         foreach ([[1, 2], [3, 4]] as $index => [$start, $end]) {
@@ -1066,7 +1068,7 @@ class HorseDashboardTest extends TestCase
         $this->assertNull($this->openWeeklyWeek($url));
     }
 
-    public function test_weekly_updates_stop_three_weeks_before_the_end_of_the_plan(): void
+    public function test_pre_migration_weekly_updates_stop_three_weeks_before_the_end_of_the_plan(): void
     {
         $url = $this->twelveWeekPlan();
         $this->travelTo(now()->setDate(2026, 10, 16)); // Day 63: the update day of week 9, the last week with an update.
@@ -1131,7 +1133,7 @@ class HorseDashboardTest extends TestCase
 
     #[TestWith([17, 9])]
     #[TestWith([10, null])]
-    public function test_final_weekly_update_checks_its_original_due_date_after_a_long_pause(int $pauseDay, ?int $expected): void
+    public function test_pre_migration_final_weekly_update_checks_its_original_due_date_after_a_long_pause(int $pauseDay, ?int $expected): void
     {
         $url = $this->twelveWeekPlan();
         $this->travelTo(now()->setDate(2026, 10, $pauseDay));

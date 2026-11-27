@@ -145,8 +145,9 @@ class ProtocolEvaluation
         $today = $now->setTimezone(self::TIMEZONE)->startOfDay();
         $protocol->loadMissing('phases.weeks');
         $weeks = $protocol->scheduledWeeks();
-        $end = $protocol->started_at && $weeks > 0
-            ? CarbonImmutable::parse($protocol->started_at->toDateString(), self::TIMEZONE)->addWeeks($weeks)->subDay() : null;
+        // The last plan day on the plan clock: pauses and catching up move the end.
+        $after = $protocol->started_at && $weeks > 0 ? ProtocolClock::for($protocol, $today)->planEnd() : null;
+        $end = $after ? CarbonImmutable::parse($after, self::TIMEZONE)->subDay() : null;
         $opens = $end?->subDays(14);
         $deadline = $end?->addWeek();
         $expires = $deadline?->addDay();
