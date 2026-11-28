@@ -48,7 +48,7 @@ test('an evaluation stays open through a pending save and conflict refetch', asy
     'expo-router': { useLocalSearchParams: () => ({ protocolId: 'p' }), router: { canGoBack: () => true, back: () => back++, replace: path => { destination = path; } } },
     '@/components/ui/KeyboardForm': { KeyboardTextInput: 'Input', KeyboardScrollView: 'Scroll', KeyboardViewport: 'Viewport' },
     '@/components/ui/SubHeader': { SubHeader: 'Header' }, '@/components/ui/Button': { Button: 'Button' },
-    '@/lib/refresh-safety': { registerRefreshProtection: safety.register },
+    '@/lib/refresh-safety': { registerRefreshProtection: safety.register }, '@/components/evaluation/HealthEvaluation': { HealthEvaluation: 'HealthEvaluation' },
     '@/lib/account-session': { accountSession: { revision: 0 } }, '@/lib/protocol-evaluation': helpers, '@/components/ui/styles': {},
     '@/hooks/useHorseDashboard': { dashboardRequest: (_url, body) => {
       if (body && ++saves === 1) return Promise.resolve({ ...stored, revision: 1, answers: { b: body.answers.b.trim() } });
@@ -92,7 +92,7 @@ test('an evaluation stays open through a pending save and conflict refetch', asy
   assert.equal(after.find(x => x.props.accessibilityLabel === stored.questions.b).props.value, 'Nieuwe observatie');
   assert.equal(guard, false);
   await assert.rejects(safety.prepare(), /wijzigingen/);
-  after.find(x => x.props.title === 'Evaluatie opnieuw versturen').props.onPress();
+  after.find(x => x.props.title === 'Gezondheidsevaluatie opnieuw versturen').props.onPress();
   rejectSave(new Error('(409)')); await Promise.resolve();
   assert.equal(render().find(x => x.type === 'Input').props.value, 'Mijn antwoord');
   await assert.rejects(safety.prepare(), /wijzigingen/);

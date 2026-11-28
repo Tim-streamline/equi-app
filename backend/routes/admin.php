@@ -56,8 +56,12 @@ Route::middleware('auth:admin')->group(function () {
     Route::patch('bookings/{booking}/review', [IntakeBookingController::class, 'review'])->name('bookings.review');
     Route::get('intake-media/{attachment}', [IntakeAttachmentController::class, 'admin'])->whereUuid('attachment')->name('intake-media');
     Route::get('horses/{horse}/evaluations/{protocol}.pdf', [ProtocolEvaluationController::class, 'pdf'])->name('horses.evaluation-pdf');
+    Route::post('horses/{horse}/evaluations/{protocol}/advice', [ProtocolEvaluationController::class, 'advice'])->name('horses.evaluation-advice');
+    Route::get('evaluation-photos/{photo}', [\App\Http\Controllers\ProtocolEvaluationPhotoController::class, 'admin'])->whereUuid('photo')->name('evaluation-photos');
     Route::middleware('admin.role:admin')->prefix('evaluation-questions')->group(function () {
         Route::get('/', [ProtocolEvaluationController::class, 'index']);
+        Route::put('settings', [ProtocolEvaluationController::class, 'updateSettings']);
+        Route::put('offer', [ProtocolEvaluationController::class, 'updateOffer']);
         Route::post('/', [ProtocolEvaluationController::class, 'store']);
         Route::put('{question}', [ProtocolEvaluationController::class, 'update']);
         Route::delete('{question}', [ProtocolEvaluationController::class, 'destroy']);

@@ -62,8 +62,8 @@
     }
 </script>
 
-<AdminLayout title="Protocol kopen">
-    <PageHeader title="Protocol kopen" description="Teksten, foto's en reviews van de protocolpagina in de app." />
+<AdminLayout title="EquiBoost-pagina">
+    <PageHeader title="EquiBoost-pagina" description="Teksten, foto's en reviews van de protocolpagina in de app." />
     <form onsubmit={submit} class="max-w-4xl space-y-8 pb-12">
         <p class="text-sm text-muted-foreground">Deze pagina beheert de presentatie. De protocolprijs geldt voor nieuwe aankopen. Bestaande aankopen en abonnementen blijven ongewijzigd.</p>
         <Field label="Prijs voor nieuwe protocollen (eurocenten)" error={$form.errors.protocol_price_cents}><Input type="number" min="1" step="1" bind:value={$form.protocol_price_cents} /></Field>

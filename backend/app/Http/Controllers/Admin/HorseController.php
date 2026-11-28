@@ -40,6 +40,9 @@ class HorseController extends Controller
                 'observations_count' => $h->observations_count,
                 'scans_count' => $h->scans_count,
                 'shares_count' => $h->shares_count,
+                // The latest plan's evaluation closed without being sent.
+                'evaluation_missing' => ($latest = $h->protocols()->whereNotNull('published_at')->latest('published_at')->first())
+                    && app(\App\Support\ProtocolEvaluation::class)->missing($latest, \Carbon\CarbonImmutable::now()),
             ]);
 
         return Inertia::render('Horses/Index', [
@@ -66,7 +69,9 @@ class HorseController extends Controller
             $evaluation = app(\App\Support\ProtocolEvaluation::class)->admin($protocol);
             return $evaluation ? $evaluation + ['protocol_title' => $protocol->title, 'horse_id' => $protocol->horse_id] : null;
         })->filter()->values();
-        return Inertia::render('Horses/Show', ['horse' => $horse, 'evaluations' => $evaluations]);
+        $missing = $horse->protocols->filter(fn ($protocol) => app(\App\Support\ProtocolEvaluation::class)->missing($protocol, \Carbon\CarbonImmutable::now()))
+            ->map(fn ($protocol) => ['protocol_id' => $protocol->id, 'protocol_title' => $protocol->title])->values();
+        return Inertia::render('Horses/Show', ['horse' => $horse, 'evaluations' => $evaluations, 'missingEvaluations' => $missing]);
     }
 
     public function update(Request $request, Horse $horse): RedirectResponse

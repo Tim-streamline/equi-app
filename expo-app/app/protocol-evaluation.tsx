@@ -11,6 +11,7 @@ import { accountSession } from '@/lib/account-session';
 import { registerRefreshProtection } from '@/lib/refresh-safety';
 import { reconcileEvaluation, evaluationComplete, evaluationDate, evaluationMoney, horsePossessive, type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
 import { HOME_NOTICE_BODY, HOME_NOTICE_LINK, HOME_NOTICE_LABEL, PLAIN_CARD } from '@/components/ui/styles';
+import { HealthEvaluation } from '@/components/evaluation/HealthEvaluation';
 
 export default function ProtocolEvaluationScreen() {
   const { protocolId } = useLocalSearchParams<{ protocolId: string }>();
@@ -76,8 +77,10 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
     }
     finally { pending.current = false; if (current === generation.current) setBusy(false); }
   }
+  // The structured health evaluation; the screen below stays for evaluations started with the open questions.
+  if (data?.form) return <HealthEvaluation initial={data as Parameters<typeof HealthEvaluation>[0]['initial']} protocolId={protocolId} />;
   return <SafeAreaView className="flex-1 bg-canvas">
-    <SubHeader title={offer ? 'Vervolg van je EquiBoost traject' : 'Evaluatie herstelplan'} onBack={() => {
+    <SubHeader title={offer ? 'Vervolg van je EquiBoost traject' : 'Gezondheidsevaluatie'} onBack={() => {
       if (pending.current) return;
       if (offer) setOffer(false);
       else if (router.canGoBack()) router.back();
@@ -99,7 +102,7 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
             className="min-h-[120px] rounded-xl border border-ink-8 bg-canvas p-3 font-sans text-[15px] leading-[23px] text-ink" />
         </View>)}
         <Text className="font-sans text-[13px] leading-5 text-ink-70">{data.submittedAt ? 'Je evaluatie is verstuurd. Vul je antwoorden gerust aan en verstuur ze opnieuw om de wijzigingen met je therapeut te delen.' : 'Je kunt eerst een concept opslaan. Pas bij versturen worden je antwoorden zichtbaar voor je therapeut.'}</Text>
-        <Button title={busy ? 'Opslaan…' : data.submittedAt ? 'Evaluatie opnieuw versturen' : 'Verstuur mijn evaluatie'} disabled={busy} onPress={() => void save(true)} />
+        <Button title={busy ? 'Opslaan…' : data.submittedAt ? 'Gezondheidsevaluatie opnieuw versturen' : 'Verstuur mijn gezondheidsevaluatie'} disabled={busy} onPress={() => void save(true)} />
         {!data.submittedAt && <Button title="Concept opslaan" variant="ghost" disabled={busy} onPress={() => void save(false)} />}
         {!!data.submittedAt && <Pressable accessibilityRole="button" onPress={() => setOffer(true)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>Bekijk de mogelijkheden voor een vervolg →</Text></Pressable>}
       </View>}
@@ -115,9 +118,9 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
           <Text className={HOME_NOTICE_BODY}>Bij een verlenging krijg je een nieuw persoonlijk herstelplan en drie maanden begeleiding, afgestemd op de actuele situatie.</Text>
         </View>
         <View className="gap-3 rounded-[22px] bg-mint-50 p-5">
-          <Text className="font-bold text-[19px] text-ink">{data.discountEligible ? '10% korting op je verlenging' : 'Je volgende EquiBoost traject'}</Text>
+          <Text className="font-bold text-[19px] text-ink">{data.discountEligible ? `${data.discountPercent}% korting op je verlenging` : 'Je volgende EquiBoost traject'}</Text>
           <Text className={HOME_NOTICE_BODY}>{data.discountEligible
-            ? `Verleng je uiterlijk ${evaluationDate(data.discountUntil)}, binnen één week na afloop van je huidige herstelplan? Dan krijg je 10% korting op de geldende EquiBoost-prijs.`
+            ? `Verleng je uiterlijk ${evaluationDate(data.discountUntil)}, binnen één week na afloop van je huidige herstelplan? Dan krijg je ${data.discountPercent}% korting op de geldende EquiBoost-prijs.`
             : `De kortingsperiode tot en met ${evaluationDate(data.discountUntil)} is afgelopen. Een volgend traject is mogelijk tegen de geldende EquiBoost-prijs.`}</Text>
           {data.discountEligible && <Text className="font-sans text-[15px] text-ink-70 line-through">{evaluationMoney(data.basePriceCents)}</Text>}
           <Text className="font-bold text-[26px] text-teal-700">{evaluationMoney(data.priceCents)} <Text className="font-sans text-[14px] text-ink">voor 3 maanden</Text></Text>
@@ -125,7 +128,7 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
         <Text className={HOME_NOTICE_BODY}>Verlengen en betalen kan nog niet via de app. Bespreek het vervolg met je therapeut. Via dit scherm wordt geen aankoop of nieuw traject gestart.</Text>
         <Text className={HOME_NOTICE_BODY}>Neem hiervoor op de gebruikelijke manier contact op met je therapeut en vermeld dat je wilt verlengen.</Text>
         <Button title="Terug naar Home" onPress={() => router.replace('/(tabs)/(pager)/home')} />
-        <Pressable accessibilityRole="button" onPress={() => setOffer(false)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>Bekijk of wijzig je evaluatie →</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => setOffer(false)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>Bekijk of wijzig je gezondheidsevaluatie →</Text></Pressable>
       </View>}
     </KeyboardScrollView></KeyboardViewport>
   </SafeAreaView>;

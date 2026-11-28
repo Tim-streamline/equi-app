@@ -31,3 +31,4 @@ Schedule::call(fn () => DB::table('pending_registrations')->where('expires_at', 
 
 Schedule::command('intakes:send-reminders')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('notifications:send-browser-reminders')->everyMinute()->withoutOverlapping();
+Schedule::command('evaluations:send-reminders')->everyFifteenMinutes()->withoutOverlapping();

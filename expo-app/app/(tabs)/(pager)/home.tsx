@@ -27,6 +27,7 @@ import { ShelbyChatButton } from "@/components/shelby/ShelbyChatButton";
 import { Button, PRIMARY_INK } from "@/components/ui/Button";
 import { PLAIN_CARD, HOME_NOTICE_LABEL, HOME_NOTICE_BODY, HOME_NOTICE_LINK } from "@/components/ui/styles";
 import { horsePossessive } from '@/lib/protocol-evaluation';
+import { EvaluationPopup } from '@/components/evaluation/EvaluationPopup';
 import { shortDate } from '@/lib/protocol-calendar';
 
 export default function HomeScreen() {
@@ -42,6 +43,7 @@ export default function HomeScreen() {
   const { preferences, ready: preferencesReady, saving, save } = useHomePreferences();
   const openLibrary = () => router.push("/(tabs)/(pager)/library");
   const cards = protocolCards(data);
+  const { selectHorse } = useDb();
   const due = cards.filter(card => card.evaluation?.available);
   const evaluations = [...due, ...(data?.evaluationDrafts ?? []).filter(draft => !due.some(card => card.id === draft.id))];
   const seasonalCard = hasHorse && preferencesReady && seasonal && seasonalTipVisible(seasonal, preferences) && (
@@ -78,6 +80,8 @@ export default function HomeScreen() {
         </Text>
         {/* Every horse's intake gets its own card; Home does not depend on a selected horse for this. */}
         {evaluations.map(card => <EvaluationNotice key={`evaluation-${card.id}`} {...card} />)}
+        {/* Each time the app starts while an evaluation still waits to be sent. */}
+        <EvaluationPopup cards={due} onOpen={card => { selectHorse(card.horseId); router.push({ pathname: '/protocol-evaluation' as any, params: { protocolId: card.id } }); }} />
         <PurchasedProtocols allHorses excludeProtocolIds={cards.map(card => card.id)} />
         {cards.map((card) => <ProtocolCard key={card.horseId} {...card} />)}
         {!hasHorse && <View className="mb-5 rounded-2xl bg-white p-5">
@@ -213,14 +217,14 @@ function EvaluationNotice({ id, horseId, horseName, evaluation }: Pick<HorseProt
   const ended = !!evaluation.completed || remaining < 0;
   const when = ended ? 'Inmiddels is' : remaining === 14 ? 'Over twee weken loopt' : remaining > 0 ? `Over ${remaining} ${remaining === 1 ? 'dag' : 'dagen'} loopt` : 'Vandaag loopt';
   const submitted = !!evaluation.submitted;
-  return <Pressable accessibilityRole="button" accessibilityLabel={submitted ? `Bekijk of wijzig de evaluatie van ${horseName || 'je paard'}` : `Evalueer de gezondheid van ${horseName || 'je paard'}`}
+  return <Pressable accessibilityRole="button" accessibilityLabel={submitted ? `Bekijk of wijzig de gezondheidsevaluatie van ${horseName || 'je paard'}` : `Evalueer de gezondheid van ${horseName || 'je paard'}`}
     onPress={() => { selectHorse(horseId); router.push({ pathname: '/protocol-evaluation' as any, params: { protocolId: id } }); }}
     className={`mb-4 ${PLAIN_CARD}`}>
     <Text className={HOME_NOTICE_LABEL}>{possessive} EquiBoost traject</Text>
-    <Text className="mt-3 font-bold text-[20px] leading-[26px] text-ink">{submitted ? 'Je evaluatie is verstuurd' : `${possessive} huidige EquiBoost traject is ${ended ? 'afgerond' : 'bijna afgerond'}!`}</Text>
+    <Text className="mt-3 font-bold text-[20px] leading-[26px] text-ink">{submitted ? 'Je gezondheidsevaluatie is verstuurd' : `${possessive} huidige EquiBoost traject is ${ended ? 'afgerond' : 'bijna afgerond'}!`}</Text>
     <Text className={`mt-3 ${HOME_NOTICE_BODY}`}>{submitted
       ? `Je therapeut kan je antwoorden over ${horseName || 'je paard'} bekijken. Je kunt ze nog aanvullen en opnieuw versturen.`
       : `${when} ${possessive} huidige herstelplan ${ended ? 'afgelopen' : 'af'}. Dit is hét moment om te evalueren hoe het nu met ${horseName || 'je paard'} gaat en welke vervolgstappen passend zijn.`}</Text>
-    <Text className={`mt-4 ${HOME_NOTICE_LINK}`}>{submitted ? 'Bekijk of wijzig je evaluatie →' : `Evalueer ${possessive} gezondheid →`}</Text>
+    <Text className={`mt-4 ${HOME_NOTICE_LINK}`}>{submitted ? 'Bekijk of wijzig je gezondheidsevaluatie →' : `Evalueer ${possessive} gezondheid →`}</Text>
   </Pressable>;
 }

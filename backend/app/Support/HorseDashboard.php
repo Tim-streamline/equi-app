@@ -77,7 +77,9 @@ class HorseDashboard
             'horse' => ['id' => $horse?->id ?? '', 'name' => $horse?->name ?? ''],
             'hasPlus' => $hasPlus, 'showPlusUpsell' => $horse && $horse->owner_id === $user->id && ! app(ProtocolAccess::class)->existingForHorse($user->id, $horse->id)
                 // A finished plan stays readable, and the owner can buy the next one beside it.
-                && (! $protocol || $protocol->status === 'completed'),
+                && (! $protocol || $protocol->status === 'completed')
+                // During the discount week the follow-up goes through the health evaluation, unless the horse is stable.
+                && ! ($protocol && app(ProtocolEvaluation::class)->followUpWindow($protocol, $now)),
             'homeUpsell' => ['title' => $pageContent['homeTitle'], 'body' => $pageContent['homeBody'], 'button' => $pageContent['homeButton']],
             'variant' => $horse ? ($hasPlus || $protocol ? 'plus' : 'basic') : 'without-horse',
             'credits' => app(CreditLedger::class)->summary($user)['balance'],

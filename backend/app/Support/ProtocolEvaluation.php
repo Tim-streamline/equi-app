@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\DB;
 
 class ProtocolEvaluation
 {
+    /** Discount on a follow-up plan bought within a week after the last day. */
+    public const FOLLOW_UP_DISCOUNT_PERCENT = 20;
+
     public const QUESTIONS = [
         'c12e1000-0000-4000-8000-000000000001' => 'Hoe gaat het nu met je paard? Welke veranderingen merk je sinds de start?',
         'c12e1000-0000-4000-8000-000000000002' => 'Welke oorspronkelijke klachten zijn verbeterd, gelijk gebleven of verergerd? Zijn er nieuwe klachten?',
@@ -37,6 +40,81 @@ class ProtocolEvaluation
     public function questions(Protocol $protocol): array
     {
         return $this->questionsFrom($this->record($protocol));
+    }
+
+    /** Version 1 (open questions) only for an evaluation already started that way; everything new is version 2. */
+    public function schemaVersion(?object $record): int
+    {
+        return $record ? (int) ($record->schema_version ?? 1) : HealthEvaluationForm::VERSION;
+    }
+
+    /** The version 2 form: the stored one once started, else built from the current intake. */
+    public function form(Protocol $protocol, ?object $record): array
+    {
+        $stored = $record?->questions ? json_decode($record->questions, true) : null;
+
+        return is_array($stored) && ($stored['version'] ?? null) === HealthEvaluationForm::VERSION ? $stored : app(HealthEvaluationForm::class)->definition($protocol);
+    }
+
+    /** Whether the owner sees the advice: always once confirmed, and straight after submitting when automatic. */
+    public function adviceVisible(?object $record): bool
+    {
+        return $record && $record->submitted_at && $record->advice_computed
+            && ($record->advice_confirmed_at || app(HealthEvaluationSettings::class)->get()->auto_advice);
+    }
+
+    /**
+     * True while the follow-up runs through the evaluation: open, within the discount week, and not advised as stable.
+     * The follow-up offer is shown then; the ordinary EquiBoost purchase card is not.
+     */
+    public function followUpWindow(Protocol $protocol, CarbonImmutable $now): bool
+    {
+        $record = $this->record($protocol);
+        $timing = $this->timingFor($protocol, $now, $record);
+
+        return $timing['available'] && $timing['discountEligible'] && ($this->ownerAdvice($record)['outcome'] ?? null) !== 'stable';
+    }
+
+    /** The follow-up offer page: only after a visible "follow-up" advice and within the discount week. */
+    public function offerVisible(Protocol $protocol, ?object $record, array $timing): bool
+    {
+        return $timing['discountEligible'] && ($this->ownerAdvice($record)['outcome'] ?? null) === 'follow_up';
+    }
+
+    /** The evaluation closed (one week after the last day) without being sent: "Evaluatie ontbreekt" in the admin. */
+    public function missing(Protocol $protocol, CarbonImmutable $now): bool
+    {
+        if (! $protocol->published_at || ! $protocol->started_at || ! in_array($protocol->status, ['active', 'completed'], true)) {
+            return false;
+        }
+        $record = $this->record($protocol);
+        if ($record?->submitted_at) {
+            return false;
+        }
+        $timing = $this->evaluationTiming($protocol, $now, false, true);
+
+        return $timing['discountUntil'] !== null && $now->setTimezone('Europe/Amsterdam')->toDateString() > $timing['discountUntil'];
+    }
+
+    /** The uploaded photos of an evaluation. @return list<array{id: string, slot: string, url: string}> */
+    public function photos(Protocol $protocol): array
+    {
+        return DB::table('protocol_evaluation_photos')->where('protocol_id', $protocol->id)->orderBy('created_at')->get(['id', 'slot'])
+            ->map(fn ($p) => ['id' => $p->id, 'slot' => $p->slot, 'url' => '/api/evaluation-photos/'.$p->id])->all();
+    }
+
+    /** The advice as the owner sees it, or null while it is not visible. */
+    public function ownerAdvice(?object $record): ?array
+    {
+        if (! $this->adviceVisible($record)) {
+            return null;
+        }
+        $stored = json_decode($record->advice_reasons ?? 'null', true) ?: [];
+        $outcome = $record->advice_final ?? $record->advice_computed;
+
+        // Reasons explain a follow-up; a therapist who chose "stable" overrides them.
+        return ['outcome' => $outcome, 'reasons' => $outcome === 'follow_up' ? ($stored['points'] ?? $stored['reasons'] ?? []) : [],
+            'improvements' => $stored['improvements'] ?? null];
     }
 
     /** The questions frozen in a stored evaluation ($record from record()), else the active ones. */
@@ -72,6 +150,8 @@ class ProtocolEvaluation
             ? CarbonImmutable::parse($protocol->started_at->toDateString(), 'Europe/Amsterdam')->addWeeks($weeks)->subDay() : null;
         $available = $end && $protocol->published_at && $protocol->published_at->lte($now)
             && in_array($protocol->status, ['active', 'completed'], true) && $today->gte($end->subDays(14))
+            // Not sent by the end of the discount week: the evaluation closes (a sent one stays readable).
+            && ($submitted || $today->lte($end->addDays(7)))
             && $ownerMatches;
         return ['available' => (bool) $available, 'endsOn' => $end?->toDateString(),
             // Home words its notice by these: already sent, or closed before the scheduled end.
@@ -112,14 +192,17 @@ class ProtocolEvaluation
     {
         $record = $this->record($protocol);
         $timing = $this->timingFor($protocol, $now, $record);
-        $questions = $this->questionsFrom($record);
         if ($this->writtenByAnotherOwner($protocol, $record)) {
             $record = null;
         }
+        $version = $this->schemaVersion($record);
+        $questions = $version === 1 ? $this->questionsFrom($record) : $this->form($protocol, $record);
         $base = (int) (PlusPage::current()->protocol_price_cents ?? 14700);
-        $discount = $timing['discountEligible'] ? 10 : 0;
-        return $timing + ['protocolId' => $protocol->id, 'horseId' => $protocol->horse_id,
-            'horseName' => $protocol->horse->name, 'questions' => $questions, 'questionVersion' => $this->questionVersion($questions),
+        $discount = $timing['discountEligible'] ? self::FOLLOW_UP_DISCOUNT_PERCENT : 0;
+        return $timing + ['protocolId' => $protocol->id, 'horseId' => $protocol->horse_id, 'schemaVersion' => $version,
+            'advice' => $this->ownerAdvice($record), 'locked' => $this->adviceVisible($record),
+            'horseName' => $protocol->horse->name, 'questions' => $version === 1 ? $questions : (object) [], 'form' => $version === 1 ? null : $questions,
+            'questionVersion' => $this->questionVersion($questions),
             // An object also when empty, so the app always gets a map.
             'revision' => (int) ($record->revision ?? 0),
             'answers' => (object) ($record ? json_decode($record->answers, true) : []),
@@ -127,7 +210,11 @@ class ProtocolEvaluation
             'basePriceCents' => $base,
             'priceCents' => (int) round($base * (100 - $discount) / 100),
             'discountPercent' => $discount,
-            'durationMonths' => 3];
+            'durationMonths' => 3, 'photos' => $version === 1 ? [] : $this->photos($protocol),
+            'offer' => $version === 1 || ! $this->offerVisible($protocol, $record, $timing) ? null : [
+                'content' => app(HealthEvaluationOffer::class)->content(),
+                'achieved' => app(HealthEvaluationForm::class)->achievements($questions, json_decode($record->answers, true) ?? []),
+                'work' => $this->ownerAdvice($record)['reasons'] ?? []]];
     }
 
     public function admin(Protocol $protocol): ?array
@@ -136,7 +223,21 @@ class ProtocolEvaluation
         // Stored in UTC without a zone; say so, or the browser reads them as local time.
         $utc = fn (?string $time) => $time ? CarbonImmutable::parse($time, 'UTC')->toIso8601ZuluString() : null;
 
-        return $record ? [...(array) $record, 'questions' => json_decode($record->questions, true), 'answers' => json_decode($record->answers, true),
-            'submitted_at' => $utc($record->submitted_at), 'updated_at' => $utc($record->updated_at), 'created_at' => $utc($record->created_at)] : null;
+        if (! $record) {
+            return null;
+        }
+        $questions = json_decode($record->questions, true);
+        $answers = json_decode($record->answers, true) ?? [];
+        $version = (int) ($record->schema_version ?? 1);
+        $form = app(HealthEvaluationForm::class);
+        $stored = json_decode($record->advice_reasons ?? 'null', true) ?: [];
+
+        return [...(array) $record, 'horse_id' => $protocol->horse_id, 'schema_version' => $version, 'questions' => $questions, 'answers' => $answers,
+            'sections' => $version === 1 ? null : $form->readable($questions, $answers, array_column($this->photos($protocol), 'slot')),
+            'photos' => array_map(fn ($p) => ['slot' => $p['slot'], 'url' => '/admin/evaluation-photos/'.$p['id']], $this->photos($protocol)),
+            'advice' => $version === 1 ? null : ['computed' => $record->advice_computed, 'final' => $record->advice_final,
+                'reasons' => $stored['reasons'] ?? [], 'improvements' => $stored['improvements'] ?? null, 'acute' => (bool) $record->acute_signal,
+                'confirmed_at' => $utc($record->advice_confirmed_at), 'visible' => $this->adviceVisible($record)],
+            'submitted_at' => $utc($record->submitted_at), 'updated_at' => $utc($record->updated_at), 'created_at' => $utc($record->created_at)];
     }
 }

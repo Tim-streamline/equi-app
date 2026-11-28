@@ -9,7 +9,7 @@
     import { statusVariant } from '$lib/badges.js';
     import { ArrowLeft } from '@lucide/svelte';
 
-    let { horse, evaluations = [] } = $props();
+    let { horse, evaluations = [], missingEvaluations = [] } = $props();
 
 </script>
 
@@ -96,6 +96,9 @@
     </div>
     <section class="mt-6" aria-label="Evaluaties van dit paard">
         <h2 class="text-xl font-semibold">Evaluaties van {horse.name}</h2>
+        {#each missingEvaluations as missing (missing.protocol_id)}
+            <p class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-900"><strong>Evaluatie ontbreekt</strong> · {missing.protocol_title}: de gezondheidsevaluatie is niet ingevuld en is inmiddels gesloten.</p>
+        {/each}
         {#each evaluations as evaluation (evaluation.protocol_id)}
             <div class="mt-4 flex flex-wrap items-center gap-4">
                 <Link href={`/admin/protocols/${evaluation.protocol_id}`} class="font-semibold text-primary">{evaluation.protocol_title}</Link>

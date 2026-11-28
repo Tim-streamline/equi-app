@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Protocol;
+use App\Support\HealthEvaluationForm;
+use App\Support\HealthEvaluationSettings;
 use App\Support\ProtocolEvaluation;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -27,6 +29,10 @@ class ProtocolEvaluationController extends Controller
     public function save(Request $request, Protocol $protocol, ProtocolEvaluation $service)
     {
         $this->authorizeProtocol($request, $protocol);
+        $record = $service->record($protocol);
+        if ($service->schemaVersion($service->writtenByAnotherOwner($protocol, $record) ? null : $record) === HealthEvaluationForm::VERSION) {
+            return $this->saveHealthEvaluation($request, $protocol, $service);
+        }
         $questions = $service->questions($protocol);
         abort_unless($questions, 422, 'Er zijn nog geen evaluatievragen ingesteld.');
         // A draft may still be empty; a submission needs every answer (checked per question below).
@@ -60,4 +66,41 @@ class ProtocolEvaluationController extends Controller
         return response()->json($payload);
     }
 
+    /** Version 2: the structured health evaluation with its computed advice. */
+    private function saveHealthEvaluation(Request $request, Protocol $protocol, ProtocolEvaluation $service)
+    {
+        $data = $request->validate(['submit' => ['required', 'boolean'], 'revision' => ['sometimes', 'integer', 'min:0'],
+            'question_version' => ['required', 'string', 'size:64'], 'answers' => ['present', 'array']]);
+        $form = app(HealthEvaluationForm::class);
+        $payload = DB::transaction(function () use ($protocol, $service, $request, $data, $form) {
+            $protocol = Protocol::whereKey($protocol->id)->lockForUpdate()->firstOrFail();
+            $this->authorizeProtocol($request, $protocol);
+            $old = $service->record($protocol);
+            abort_unless($service->timingFor($protocol, CarbonImmutable::now(), $old)['available'], 422);
+            $definition = $service->form($protocol, $old);
+            abort_unless(hash_equals($service->questionVersion($definition), $data['question_version']), 409, 'De evaluatievragen zijn aangepast. Heropen het formulier.');
+            $revision = (int) ($old->revision ?? 0);
+            abort_if(isset($data['revision']) && (int) $data['revision'] !== $revision, 412, 'Deze evaluatie is intussen op een ander apparaat opgeslagen.');
+            abort_if($old?->submitted_at && ! $data['submit'], 422, 'Verstuur wijzigingen opnieuw om je ingestuurde evaluatie bij te werken.');
+            // Once the owner has seen the advice, the answers it is based on stay as they were.
+            abort_if($service->adviceVisible($old), 423, 'Je gezondheidsevaluatie is al beoordeeld en kan niet meer worden gewijzigd.');
+            $answers = $form->clean($definition, $data['answers'], (bool) $data['submit'], array_column($service->photos($protocol), 'slot'));
+            $advice = $data['submit'] ? $form->advice($definition, $answers, (int) app(HealthEvaluationSettings::class)->get()->severity_threshold) : null;
+            DB::table('protocol_evaluations')->updateOrInsert(['protocol_id' => $protocol->id], [
+                'user_id' => $old?->user_id ?? $request->attributes->get('powersync_user_id'), 'answers' => json_encode((object) $answers, JSON_UNESCAPED_UNICODE),
+                'questions' => json_encode($definition, JSON_UNESCAPED_UNICODE), 'schema_version' => HealthEvaluationForm::VERSION, 'revision' => $revision + 1,
+                'submitted_at' => $old?->submitted_at ?? ($data['submit'] ? now() : null),
+                'advice_computed' => $advice['outcome'] ?? null,
+                // reasons: why the rules advise a follow-up (admin); points: two or three of them for the owner.
+                'advice_reasons' => $advice ? json_encode(['reasons' => $advice['reasons'], 'improvements' => $advice['improvements'],
+                    'points' => $form->workPoints($definition, $answers, $advice['reasons'])], JSON_UNESCAPED_UNICODE) : null,
+                'acute_signal' => (bool) ($advice['acute'] ?? false),
+                'created_at' => $old?->created_at ?? now(), 'updated_at' => now(),
+            ]);
+
+            return $service->payload($protocol, CarbonImmutable::now());
+        });
+
+        return response()->json($payload);
+    }
 }

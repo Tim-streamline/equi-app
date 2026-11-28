@@ -44,13 +44,13 @@ function app(overrides = {}) {
 
 test('an eligible selected horse has a protocol purchase card opening the purchase page', () => {
   const screen = app();
-  assert.equal(screen.card().props.accessibilityLabel, 'Protocol kopen voor Rolo');
+  assert.equal(screen.card().props.accessibilityLabel, 'Ontdek het EquiBoost traject voor Rolo');
   screen.card().props.onPress();
   assert.deepEqual(screen.routes, ['/protocol-purchase']);
   screen.horseId = 'nova';
   assert.equal(screen.card(), undefined, 'do not show the previous horse offer while switching');
   screen.data = { horse: { id: 'nova', name: 'Nova' }, showPlusUpsell: true };
-  assert.equal(screen.card().props.accessibilityLabel, 'Protocol kopen voor Nova');
+  assert.equal(screen.card().props.accessibilityLabel, 'Ontdek het EquiBoost traject voor Nova');
 });
 
 test('the selected horse can reopen its submitted evaluation after a follow-up takes over', () => {
@@ -143,7 +143,7 @@ test('a completed plan stays readable with the purchase card for the next protoc
   const screen = app();
   const plan = { id: 'p1', completed: true, orderItems: [], phases: [] };
   screen.data = { horse: { id: 'rolo', name: 'Rolo' }, showPlusUpsell: true, protocol: plan };
-  assert.equal(screen.card().props.accessibilityLabel, 'Protocol kopen voor Rolo');
+  assert.equal(screen.card().props.accessibilityLabel, 'Ontdek het EquiBoost traject voor Rolo');
   assert.ok(screen.nodes().some(node => node.type === 'Today'), 'the finished plan is still shown');
   screen.data = { horse: { id: 'rolo', name: 'Rolo' }, showPlusUpsell: false, protocol: plan };
   assert.equal(screen.card(), undefined, 'not while a new protocol or intake is already under way');

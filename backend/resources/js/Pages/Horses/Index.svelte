@@ -52,7 +52,7 @@
                             <TableCell>{h.breed ?? '—'} {h.sex ? `· ${h.sex}` : ''}</TableCell>
                             <TableCell>{h.observations_count}</TableCell>
                             <TableCell>{h.shares_count}</TableCell>
-                            <TableCell><Badge variant={statusVariant(h.status)}>{h.status === 'archived' ? 'Gearchiveerd' : 'Actief'}</Badge></TableCell>
+                            <TableCell><Badge variant={statusVariant(h.status)}>{h.status === 'archived' ? 'Gearchiveerd' : 'Actief'}</Badge>{#if h.evaluation_missing} <Badge variant="destructive">Evaluatie ontbreekt</Badge>{/if}</TableCell>
                             <TableCell><HorseActions horse={h} /></TableCell>
                         </TableRow>
                     {:else}

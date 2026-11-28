@@ -65,7 +65,7 @@ test('purchase confirmation creates the protocol without a payment step', async 
  const page = screen({ intakeAvailable: false, checkoutAvailable: false });
  page.press(content.heroButton);
  const tree = page.render();
- const action = tree.find(n => n?.type === 'Button' && n.props.title === 'Protocol kopen' && n.props.disabled === false);
+ const action = tree.find(n => n?.type === 'Button' && n.props.title === 'Start mijn EquiBoost traject' && n.props.disabled === false);
  assert.ok(action);
  assert.ok(!tree.some(n => typeof n === 'string' && n.includes('Online betalen')));
  assert.ok(!tree.some(n => typeof n === 'string' && n.includes('Na betaling')));
