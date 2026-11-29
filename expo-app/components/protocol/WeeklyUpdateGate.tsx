@@ -9,7 +9,7 @@ import { useDb } from '@/db/provider';
 import { dashboardRequest, deviceTimezone } from '@/hooks/useHorseDashboard';
 import { accountSession } from '@/lib/account-session';
 import {
-  openWeeklyUpdates, weeklyUpdateCopy, WEEKLY_UPDATE_HINT, WEEKLY_UPDATE_PLACEHOLDER, WEEKLY_UPDATE_STALE, type OpenWeeklyUpdate,
+  openWeeklyUpdates, weeklyUpdateCopy, WEEKLY_UPDATE_HINT, WEEKLY_UPDATE_PLACEHOLDER, type OpenWeeklyUpdate,
 } from '@/lib/weekly-update';
 
 /** Also picks up the update day while the app stays open. */
@@ -38,6 +38,7 @@ function AccountWeeklyUpdateGate() {
   const [loggingOut, setLoggingOut] = useState(false);
   const revision = useRef(accountSession.revision);
   const request = useRef(0);
+  const mounted = useRef(true);
 
   const check = useCallback(async () => {
     const current = ++request.current;
@@ -45,18 +46,23 @@ function AccountWeeklyUpdateGate() {
       const response = await dashboardRequest(`/api/weekly-updates?${new URLSearchParams({ timezone: deviceTimezone() })}`);
       if (current !== request.current || revision.current !== accountSession.revision) return;
       const next = openWeeklyUpdates(response);
+      if (next === null) return;
+      const openIds = new Set(next.map(item => item.protocolId));
+      setDrafts(all => Object.fromEntries(Object.entries(all).filter(([id]) => openIds.has(id))));
       setOpen(next);
       if (!next.length) setSaved(0);
+      return next;
     } catch {
       // Offline or a server error: keep what is known. The app is never locked without a confirmed open week.
     }
   }, []);
 
   useEffect(() => {
+    mounted.current = true;
     void check();
     const timer = setInterval(() => void check(), CHECK_EVERY_MS);
     const listener = AppState.addEventListener('change', state => { if (state === 'active') void check(); });
-    return () => { clearInterval(timer); listener.remove(); request.current++; };
+    return () => { mounted.current = false; clearInterval(timer); listener.remove(); request.current++; };
   }, [check]);
 
   const current = open[0];
@@ -80,16 +86,15 @@ function AccountWeeklyUpdateGate() {
       clearNote(current.protocolId);
       void check();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Probeer het opnieuw.';
-      Alert.alert('Weekupdate niet opgeslagen', message);
-      // The week moved on while typing: show the open week, the text stays for that one.
-      if (message.startsWith(WEEKLY_UPDATE_STALE)) {
-        await check();
-      } else if (message === 'Er staat geen weekupdate open.') {
-        // Filled in elsewhere or no longer open: drop this draft and move on.
-        clearNote(current.protocolId);
-        await check();
+      if (!mounted.current || revision.current !== accountSession.revision) return;
+      const next = await check();
+      if (!mounted.current || revision.current !== accountSession.revision) return;
+      if (next && !next.some(item => item.protocolId === current.protocolId)) {
+        Alert.alert('Weekupdate niet meer open', `Er staat voor ${current.horseName} geen weekupdate meer open.`);
+        return;
       }
+      const message = error instanceof Error ? error.message : 'Probeer het opnieuw.';
+      Alert.alert('Weekupdate opslaan', message);
     } finally {
       setBusy(false);
     }

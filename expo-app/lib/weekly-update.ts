@@ -4,8 +4,6 @@ export type OpenWeeklyUpdate = { horseId: string; horseName: string; protocolId:
 export const WEEKLY_UPDATE_PLACEHOLDER =
   'Wat is je deze week opgevallen? Denk aan veranderingen in mest, eetlust, gedrag, energie, beweging of bestaande klachten. Ook als er niets veranderd is, mag je dat aangeven.';
 export const WEEKLY_UPDATE_HINT = 'Na het opslaan van je weekupdate kun je weer verder in de app.';
-/** The server's answer when the week changed while the form was open (HorseDashboardController::weeklyUpdate). */
-export const WEEKLY_UPDATE_STALE = 'Er staat inmiddels een nieuwe weekupdate open.';
 
 const NUMBERS = ['nul', 'één', 'twee', 'drie', 'vier', 'vijf', 'zes', 'zeven', 'acht', 'negen', 'tien'];
 
@@ -22,10 +20,12 @@ export function weeklyUpdateCopy(horseName: string, position: number, total: num
   return { title: `En hoe gaat het met ${horseName}?`, subtitle: `${count}, dan ben je klaar. Paard ${position} van ${total}.` };
 }
 
-/** Parses the response; anything unexpected means nothing is open, so the app is never locked by a bad answer. */
-export function openWeeklyUpdates(response: unknown): OpenWeeklyUpdate[] {
+/** Only a complete, valid list can confirm that a previously open update has gone away. */
+export function openWeeklyUpdates(response: unknown): OpenWeeklyUpdate[] | null {
   const list = (response as { weeklyUpdates?: unknown })?.weeklyUpdates;
-  if (!Array.isArray(list)) return [];
-  return list.filter((item): item is OpenWeeklyUpdate => !!item && typeof item.horseId === 'string'
-    && typeof item.protocolId === 'string' && typeof item.horseName === 'string' && Number.isInteger(item.week) && item.week > 0);
+  if (!Array.isArray(list)) return null;
+  const valid = list.every((item): item is OpenWeeklyUpdate => !!item && typeof item.horseId === 'string' && item.horseId.length > 0
+    && typeof item.protocolId === 'string' && item.protocolId.length > 0 && typeof item.horseName === 'string'
+    && Number.isInteger(item.week) && item.week > 0);
+  return valid ? list : null;
 }

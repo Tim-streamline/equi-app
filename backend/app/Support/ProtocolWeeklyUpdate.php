@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  * - It opens on the update day of a protocol week (customer_settings.weekly_update_day, default day 7)
  *   and stays open until it is filled in, also after the next week has started.
  * - Only the latest week counts: once a later week's update day has passed, an older unfilled week lapses.
- * - A week whose update day fell while the plan was paused lapses.
+ * - A week whose update day fell while the plan was inactive lapses.
  * - The last week with an update is three weeks before the end of the plan; after it the evaluation follows.
  */
 class ProtocolWeeklyUpdate
@@ -47,19 +47,11 @@ class ProtocolWeeklyUpdate
             ? null : $latest;
     }
 
-    /**
-     * Whether the plan was active on a date. The day of a pause still counts as active.
-     *
-     * First from the pause history, which is never pruned: the last update day (three weeks before the end)
-     * can stay open for weeks. Before that history begins, from the recorded active periods: those are pruned
-     * to the last week at every status change, which is enough for an update day less than a week ago.
-     * A plan without recorded periods has never been paused.
-     */
+    /** An active interval includes both transition days. Legacy plans may only have recorded closures. */
     private function activeOn(Protocol $protocol, string $date): bool
     {
-        $paused = app(ProtocolCompletion::class)->pausedOn($protocol, $date);
-        if ($paused !== null) {
-            return ! $paused;
+        if (app(ProtocolCompletion::class)->containsDate($protocol->closed_periods ?? [], $date)) {
+            return false;
         }
         $periods = $protocol->intake_active_periods ?? [];
         if ($periods === []) {

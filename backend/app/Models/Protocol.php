@@ -182,7 +182,6 @@ class Protocol extends Model
             'completed_on' => 'date',
             'closed_periods' => 'array',
             'intake_active_periods' => 'array',
-            'pause_history' => 'array',
             'published_at' => 'datetime',
         ];
     }
