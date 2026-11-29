@@ -11,7 +11,9 @@ use Illuminate\Support\Facades\DB;
  * - It opens on the configured day of each seven-plan-day period (customer_settings.weekly_update_day, default day 7)
  *   and stays open until it is filled in, also after the next week has started.
  * - Only the latest week counts: once a later week's update day has passed, an older unfilled week lapses.
- * - Paused days delay the next update. Updates continue through the final week and its extensions.
+ * - Paused days delay the next update.
+ * - Once the evaluation opens, two weeks before the last plan day, it takes over: no update after that, and an
+ *   unfilled update from the week before lapses. Pauses and extensions move that day along with the plan end.
  */
 class ProtocolWeeklyUpdate
 {
@@ -26,6 +28,10 @@ class ProtocolWeeklyUpdate
     public function openUpdate(Protocol $protocol, ProtocolClock $clock): ?array
     {
         if ($protocol->status !== 'active' || $clock->totalWeeks < 1 || ! $clock->started() || $clock->finished()) {
+            return null;
+        }
+        $evaluationOpens = ProtocolEvaluation::opensOn($clock->planEnd());
+        if ($evaluationOpens !== null && $clock->today->toDateString() >= $evaluationOpens) {
             return null;
         }
         $updateDay = (int) ($protocol->customer_settings['weekly_update_day'] ?? 7);

@@ -239,18 +239,30 @@ class ProtocolPlanClockTest extends TestCase
         $this->assertNull(collect($this->dashboard()['notifications'])->firstWhere('type', 'weekly_update'));
     }
 
-    public function test_weekly_updates_continue_through_the_last_plan_day_and_stop_when_finished(): void
+    public function test_the_last_weekly_update_is_the_week_before_the_evaluation_opens(): void
     {
+        // Everything given on time: the plan ends on 30 August, so the evaluation opens two weeks before, on 16 August.
         $this->give($this->brandnetel, '2026-08-03', '2026-08-16');
         $this->give($this->kurkuma, '2026-08-03', '2026-08-09');
         $this->give($this->mariadistel, '2026-08-17', '2026-08-30');
+        $due = fn () => collect($this->dashboard()['notifications'])->firstWhere('type', 'weekly_update')['id'] ?? null;
+        $evaluationOpen = fn () => app(ProtocolEvaluation::class)->timing($this->protocol->fresh(), now()->toImmutable())['available'];
 
-        $this->on('2026-08-30');
-        $this->getJson('/api/weekly-updates')->assertOk()->assertJsonPath('weeklyUpdates.0.week', 4);
-        $this->assertSame('weekly-4', collect($this->dashboard()['notifications'])->firstWhere('type', 'weekly_update')['id']);
-        $this->on('2026-08-31');
-        $this->getJson('/api/weekly-updates')->assertOk()->assertJsonCount(0, 'weeklyUpdates');
-        $this->assertNull(collect($this->dashboard()['notifications'])->firstWhere('type', 'weekly_update'));
+        foreach (['2026-08-09', '2026-08-15'] as $date) {
+            $this->on($date);
+            $this->assertSame('weekly-1', $due(), $date);
+            $this->getJson('/api/weekly-updates')->assertOk()->assertJsonPath('weeklyUpdates.0.week', 1);
+            $this->assertFalse($evaluationOpen(), $date);
+        }
+
+        // Week 1 was not filled in: it lapses, and no update comes while the evaluation is open.
+        foreach (['2026-08-16', '2026-08-23', '2026-08-30', '2026-08-31'] as $date) {
+            $this->on($date);
+            $this->assertNull($due(), $date);
+            $this->getJson('/api/weekly-updates')->assertOk()->assertJsonCount(0, 'weeklyUpdates');
+            $this->assertTrue($evaluationOpen(), $date);
+        }
+        $this->postJson('/api/horses/'.$this->horse->id.'/weekly-update', ['protocol_id' => $this->protocol->id, 'note' => 'Te laat'])->assertUnprocessable();
     }
 
     public function test_weekly_update_keys_survive_migration_and_future_pauses_delay_the_due_date(): void

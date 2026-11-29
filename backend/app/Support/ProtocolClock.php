@@ -121,9 +121,8 @@ class ProtocolClock
             if (isset($this->started[$id]) || isset($this->phaseDone[$id])) {
                 continue;
             }
-            $due = $phase['follows'] !== null
-                ? isset($this->phaseDone[$phase['follows']])
-                : $this->elapsed >= 7 * ($phase['first'] - 1);
+            $due = $this->elapsed >= 7 * ($phase['first'] - 1)
+                && ($phase['follows'] === null || isset($this->phaseDone[$phase['follows']]));
             if ($due) {
                 $this->started[$id] = $this->elapsed;
                 $this->phaseStarts[$id] ??= $date;

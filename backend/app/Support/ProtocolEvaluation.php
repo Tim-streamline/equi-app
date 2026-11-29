@@ -139,6 +139,16 @@ class ProtocolEvaluation
             && ($this->schemaVersion($record) === 1 || ($this->ownerAdvice($record)['outcome'] ?? null) === 'follow_up')];
     }
 
+    /**
+     * The first day the evaluation opens: two weeks before the last plan day. The weekly updates stop that day
+     * (ProtocolWeeklyUpdate), so the week before is the last one. $planEnd is ProtocolClock::planEnd(), the first
+     * date after the plan.
+     */
+    public static function opensOn(?string $planEnd): ?string
+    {
+        return $planEnd ? CarbonImmutable::parse($planEnd, self::TIMEZONE)->subDays(15)->toDateString() : null;
+    }
+
     private function evaluationTiming(Protocol $protocol, CarbonImmutable $now, bool $submitted, bool $ownerMatches): array
     {
         // Use one business timezone for the offer; client timezone cannot extend a discount.
@@ -146,19 +156,22 @@ class ProtocolEvaluation
         $protocol->loadMissing('phases.weeks');
         $weeks = $protocol->scheduledWeeks();
         // The last plan day on the plan clock: pauses and catching up move the end.
-        $after = $protocol->started_at && $weeks > 0 ? ProtocolClock::for($protocol, $today)->planEnd() : null;
+        // Keep the projection a completed plan had on its last day, so its deadline stays fixed.
+        $lastDay = app(ProtocolCompletion::class)->lastPlanDay($protocol);
+        $asOf = $lastDay ? $today->min(CarbonImmutable::parse($lastDay, self::TIMEZONE)) : $today;
+        $after = $protocol->started_at && $weeks > 0 ? ProtocolClock::for($protocol, $asOf)->planEnd() : null;
         $end = $after ? CarbonImmutable::parse($after, self::TIMEZONE)->subDay() : null;
-        $opens = $end?->subDays(14);
+        $opens = self::opensOn($after);
         $deadline = $end?->addWeek();
         $expires = $deadline?->addDay();
         $closed = $expires !== null && $now->gte($expires);
         $available = $end && $protocol->published_at && $protocol->published_at->lte($now)
-            && in_array($protocol->status, ['active', 'completed'], true) && $today->gte($opens)
+            && in_array($protocol->status, ['active', 'completed'], true) && $today->toDateString() >= $opens
             && ($submitted || ! $closed)
             && $ownerMatches;
         $withinWindow = $available && ! $closed;
         return ['available' => $available, 'acceptingAnswers' => $withinWindow, 'closed' => $closed,
-            'endsOn' => $end?->toDateString(), 'opensOn' => $opens?->toDateString(),
+            'endsOn' => $end?->toDateString(), 'opensOn' => $opens,
             // Home words its notice by these: already sent, or closed before the scheduled end.
             'submitted' => (bool) ($available && $submitted), 'completed' => $protocol->status === 'completed',
             'daysRemaining' => $end ? (int) $today->diffInDays($end, false) : null,
