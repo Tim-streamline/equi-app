@@ -16,6 +16,7 @@ use App\Support\CreditLedger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class HorseDashboardTest extends TestCase
@@ -279,6 +280,14 @@ class HorseDashboardTest extends TestCase
         $this->postJson('/api/sync/upload', ['operations' => [$ambiguous, $resumed]])
             ->assertOk()->assertJson(['applied' => 1, 'skipped' => 1]);
         $this->assertDatabaseHas('protocol_supplement_intakes', ['id' => $resumed['id'], 'done' => true]);
+
+        // Keeping the first active period does not extend the upload window.
+        $this->travelTo(now()->addDays(10));
+        $this->protocol->update(['status' => 'active']);
+        $this->protocol->update(['status' => 'paused']);
+        $this->assertTrue(app(\App\Support\ProtocolCompletion::class)->beforeKnownPause($this->protocol, '2026-08-29'));
+        $this->postJson('/api/sync/upload', ['operations' => [$dose]])
+            ->assertOk()->assertJson(['applied' => 0, 'skipped' => 1]);
     }
 
     public function test_pausing_a_legacy_active_plan_uses_the_owners_date_and_last_known_active_state(): void
@@ -887,8 +896,8 @@ class HorseDashboardTest extends TestCase
             ->assertJsonPath('protocol.phases.0.state', 'active')
             ->assertJsonPath('protocol.phases.1.state', 'preview')
             ->assertJsonPath('protocol.phases.1.accessible', true)
-            ->assertJsonPath('protocol.notifications.1.type', 'next_phase')
-            ->assertJsonPath('protocol.notifications.1.items.0.name', 'Herb 2')
+            ->assertJsonPath('protocol.notifications.0.type', 'next_phase')
+            ->assertJsonPath('protocol.notifications.0.items.0.name', 'Herb 2')
             ->assertJsonPath('protocol.today.total', 1);
     }
 
@@ -984,7 +993,7 @@ class HorseDashboardTest extends TestCase
     public function test_weekly_update_persists_and_clears_only_its_protocol_reminder(): void
     {
         $url = '/api/horses/'.$this->horse->id;
-        $this->protocol->update(['published_at' => now()]);
+        $this->protocol->update(['published_at' => now(), 'total_weeks' => 12]);
         $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'note' => 'Going well', 'mood' => 4, 'timezone' => 'America/New_York'])->assertOk();
         $this->getJson($url.'/dashboard')->assertOk()->assertJsonCount(1, 'protocol.notifications')
             ->assertJsonPath('protocol.notifications.0.type', 'next_phase');
@@ -994,6 +1003,7 @@ class HorseDashboardTest extends TestCase
     public function test_pause_hides_weekly_update_and_rejects_an_already_open_form_until_resumed(): void
     {
         $url = '/api/horses/'.$this->horse->id;
+        $this->protocol->update(['total_weeks' => 12]);
         $this->getJson($url.'/dashboard')->assertOk()
             ->assertJsonPath('protocol.notifications.0.type', 'weekly_update');
         DB::table('protocol_weekly_updates')->insert([
@@ -1012,6 +1022,144 @@ class HorseDashboardTest extends TestCase
         $this->protocol->update(['status' => 'active']);
         $this->getJson($url.'/dashboard')->assertOk()->assertJsonPath('protocol.notifications.0.type', 'weekly_update');
         $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'note' => 'After resume'])->assertOk();
+    }
+
+    /** Started 2026-08-15 with 12 weeks; the plan has been active since 2026-08-01. */
+    private function twelveWeekPlan(): string
+    {
+        $this->protocol->forceFill(['total_weeks' => 12, 'intake_active_periods' => [['from' => '2026-08-01', 'until' => null]]])->save();
+
+        return '/api/horses/'.$this->horse->id;
+    }
+
+    private function openWeeklyWeek(string $url): ?int
+    {
+        return collect($this->getJson($url.'/dashboard')->assertOk()->json('protocol.notifications'))
+            ->firstWhere('type', 'weekly_update')['week'] ?? null;
+    }
+
+    public function test_a_missed_weekly_update_stays_open_in_the_next_week_until_it_is_filled_in(): void
+    {
+        $url = $this->twelveWeekPlan();
+        $this->travelTo(now()->setDate(2026, 8, 27)); // Day 13: week 2 has not reached day 7 yet; week 1 is open.
+        $this->assertSame(1, $this->openWeeklyWeek($url));
+        $this->travelTo(now()->setDate(2026, 8, 28)); // Day 14, the update day of week 2: only the latest week counts.
+        $this->assertSame(2, $this->openWeeklyWeek($url));
+        $this->travelTo(now()->setDate(2026, 8, 29)); // Day 15: week 3 has started, week 2 is still open.
+        $this->assertSame(2, $this->openWeeklyWeek($url));
+        $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'week' => 2, 'note' => 'Late but done'])->assertOk();
+        $this->assertDatabaseHas('protocol_weekly_updates', ['protocol_id' => $this->protocol->id, 'week_number' => 2, 'note' => 'Late but done']);
+        $this->assertNull($this->openWeeklyWeek($url));
+        $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'note' => 'Again'])
+            ->assertUnprocessable()->assertJsonPath('message', 'Er staat geen weekupdate open.');
+    }
+
+    public function test_after_several_missed_weeks_only_the_latest_week_is_asked_for(): void
+    {
+        $url = $this->twelveWeekPlan();
+        $this->travelTo(now()->setDate(2026, 9, 14)); // Day 31, week 5: weeks 1 to 4 were all missed.
+        $this->assertSame(4, $this->openWeeklyWeek($url));
+        $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'week' => 3, 'note' => 'Stale form'])
+            ->assertUnprocessable()->assertJsonPath('message', 'Er staat inmiddels een nieuwe weekupdate open. Je tekst staat nog klaar, dus je kunt hem opnieuw versturen.');
+        $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'week' => 4, 'note' => 'Catching up'])->assertOk();
+        $this->assertSame([4], DB::table('protocol_weekly_updates')->where('protocol_id', $this->protocol->id)->pluck('week_number')->all());
+        $this->assertNull($this->openWeeklyWeek($url));
+    }
+
+    public function test_weekly_updates_stop_three_weeks_before_the_end_of_the_plan(): void
+    {
+        $url = $this->twelveWeekPlan();
+        $this->travelTo(now()->setDate(2026, 10, 16)); // Day 63: the update day of week 9, the last week with an update.
+        $this->assertSame(9, $this->openWeeklyWeek($url));
+        $this->travelTo(now()->setDate(2026, 10, 30)); // Day 77, week 11: week 9 is still open until it is filled in.
+        $this->assertSame(9, $this->openWeeklyWeek($url));
+        $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'note' => 'Last update'])->assertOk();
+        $this->assertDatabaseHas('protocol_weekly_updates', ['protocol_id' => $this->protocol->id, 'week_number' => 9]);
+        $this->travelTo(now()->setDate(2026, 11, 6)); // Day 84, the update day of week 12: no update, the evaluation follows.
+        $this->assertNull($this->openWeeklyWeek($url));
+    }
+
+    #[TestWith(['completed', 404])]
+    #[TestWith(['archived', 404])]
+    #[TestWith(['draft', 404])]
+    #[TestWith(['paused', 422])]
+    public function test_weekly_updates_skip_inactive_weeks_after_reopening(string $status, int $inactiveResponse): void
+    {
+        $url = $this->twelveWeekPlan();
+        $save = ['protocol_id' => $this->protocol->id, 'note' => 'Owner update'];
+        $this->travelTo(now()->setDate(2026, 9, 9)); // Mid-week 4, before its update day.
+        $this->getJson('/api/weekly-updates')->assertOk()->assertJsonPath('weeklyUpdates.0.week', 3);
+        $this->protocol->update(['status' => $status]);
+        $this->getJson('/api/weekly-updates')->assertOk()->assertJsonCount(0, 'weeklyUpdates');
+        $this->postJson($url.'/weekly-update', $save + ['week' => 3])->assertStatus($inactiveResponse);
+
+        $this->travelTo(now()->setDate(2026, 9, 20)); // Week 5's update day fell inside the gap.
+        $this->protocol->refresh()->update(['status' => 'active']);
+        $this->assertNull($this->openWeeklyWeek($url));
+        $this->getJson('/api/weekly-updates')->assertOk()->assertJsonCount(0, 'weeklyUpdates');
+        $this->postJson($url.'/weekly-update', $save + ['week' => 5])->assertUnprocessable();
+        $this->assertDatabaseCount('protocol_weekly_updates', 0);
+
+        $this->travelTo(now()->setDate(2026, 9, 25));
+        $this->getJson('/api/weekly-updates')->assertOk()->assertJsonPath('weeklyUpdates.0.week', 6);
+        $this->postJson($url.'/weekly-update', $save + ['week' => 6])->assertOk();
+        $this->assertDatabaseHas('protocol_weekly_updates', ['protocol_id' => $this->protocol->id, 'week_number' => 6]);
+    }
+
+    #[TestWith([28, 30])]
+    #[TestWith([26, 28])]
+    #[TestWith([28, 28])]
+    public function test_weekly_update_counts_both_status_transition_days(int $pauseDay, int $resumeDay): void
+    {
+        $url = $this->twelveWeekPlan();
+        $this->travelTo(now()->setDate(2026, 8, $pauseDay));
+        $this->protocol->update(['status' => 'paused']);
+        $this->travelTo(now()->setDate(2026, 8, $resumeDay));
+        $this->protocol->refresh()->update(['status' => 'active']);
+        $this->assertSame(2, $this->openWeeklyWeek($url)); // Week 2 was due August 28.
+    }
+
+    public function test_weekly_update_honors_known_closures_on_a_plan_without_active_periods(): void
+    {
+        $url = $this->twelveWeekPlan();
+        $this->protocol->forceFill(['intake_active_periods' => null])->save();
+        $this->assertSame(2, $this->openWeeklyWeek($url));
+        $this->protocol->forceFill(['closed_periods' => [['after' => '2026-08-20', 'before' => '2026-08-30']]])->save();
+        $this->travelTo(now()->setDate(2026, 8, 31));
+        $this->assertNull($this->openWeeklyWeek($url));
+    }
+
+    #[TestWith([17, 9])]
+    #[TestWith([10, null])]
+    public function test_final_weekly_update_checks_its_original_due_date_after_a_long_pause(int $pauseDay, ?int $expected): void
+    {
+        $url = $this->twelveWeekPlan();
+        $this->travelTo(now()->setDate(2026, 10, $pauseDay));
+        $this->protocol->update(['status' => 'paused']);
+        $this->travelTo(now()->setDate(2026, 10, 28));
+        $this->protocol->refresh()->update(['status' => 'active']);
+        $this->travelTo(now()->setDate(2026, 11, 6)); // Last plan day. Week 9 was due October 16.
+        $this->assertSame($expected, $this->openWeeklyWeek($url));
+    }
+
+    public function test_open_weekly_updates_list_every_horse_of_the_owner_by_name(): void
+    {
+        $this->twelveWeekPlan();
+        $other = Horse::create(['owner_id' => $this->owner->id, 'name' => 'Alpha', 'weight_kg' => 500, 'status' => 'active']);
+        $plan = $other->protocols()->create(['title' => 'Alpha plan', 'status' => 'active', 'published_at' => now()->subDay(),
+            'started_at' => '2026-08-15', 'total_weeks' => 12, 'current_week' => 1]);
+        $stranger = Horse::create(['owner_id' => User::factory()->create()->id, 'name' => 'Not mine', 'weight_kg' => 500, 'status' => 'active']);
+        $stranger->protocols()->create(['title' => 'Other plan', 'status' => 'active', 'published_at' => now()->subDay(),
+            'started_at' => '2026-08-15', 'total_weeks' => 12, 'current_week' => 1]);
+        $this->getJson('/api/weekly-updates?timezone=Europe/Amsterdam')->assertOk()->assertExactJson(['weeklyUpdates' => [
+            ['horseId' => $other->id, 'horseName' => 'Alpha', 'protocolId' => $plan->id, 'week' => 2],
+            ['horseId' => $this->horse->id, 'horseName' => 'Test Horse', 'protocolId' => $this->protocol->id, 'week' => 2],
+        ]]);
+        $this->postJson('/api/horses/'.$other->id.'/weekly-update', ['protocol_id' => $plan->id, 'week' => 2, 'note' => 'Fine'])->assertOk();
+        $this->getJson('/api/weekly-updates')->assertOk()->assertJsonCount(1, 'weeklyUpdates')
+            ->assertJsonPath('weeklyUpdates.0.horseName', 'Test Horse');
+        $this->protocol->update(['status' => 'paused']);
+        $this->getJson('/api/weekly-updates')->assertOk()->assertJsonCount(0, 'weeklyUpdates');
     }
 
     public function test_future_and_finished_protocols_do_not_offer_daily_actions_or_reminders(): void

@@ -56,12 +56,11 @@ class ProtocolCompletion
         $protocol->completed_on = CarbonImmutable::now($this->timezone($protocol))->toDateString();
     }
 
-    /** Delayed uploads to a paused plan are allowed only for dates in its recent active periods. */
+    /** Keep every active interval for weekly updates. Dose uploads enforce their own seven-day limit. */
     private function recordActivePeriod(Protocol $protocol): void
     {
         $now = CarbonImmutable::now($this->timezone($protocol));
         $today = $now->toDateString();
-        $oldest = $now->subDays(7)->toDateString();
         $periods = $protocol->intake_active_periods ?? [];
         $last = array_key_last($periods);
         if ($protocol->status === 'active') {
@@ -80,8 +79,7 @@ class ProtocolCompletion
                 $periods[] = ['from' => $lastSaved->copy()->setTimezone($now->timezone)->toDateString(), 'until' => $today];
             }
         }
-        $protocol->intake_active_periods = array_values(array_filter($periods, fn ($period) =>
-            $period['until'] === null || $period['until'] > $oldest));
+        $protocol->intake_active_periods = $periods;
     }
 
     public function beforeKnownPause(Protocol $protocol, string $date): bool
