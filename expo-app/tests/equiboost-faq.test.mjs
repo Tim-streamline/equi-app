@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
 
-const content = JSON.parse(await readFile(new URL('../../backend/resources/plus/content.json', import.meta.url), 'utf8'));
+const content = JSON.parse(await readFile(new URL('../../backend/database/migrations/support/protocol-page-content-2026-11-29.json', import.meta.url), 'utf8'));
 const code = ts.transpileModule(await readFile(new URL('../app/equiboost-faq.tsx', import.meta.url), 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
 const questionsCode = ts.transpileModule(await readFile(new URL('../components/protocol/ProtocolQuestions.tsx', import.meta.url), 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node, ...flatten(node.props?.children)] : [node];

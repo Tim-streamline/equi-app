@@ -90,7 +90,7 @@ class ShelbyAssistant
     /** The same answers EquiBoost customers read on the FAQ page, so Shelby never contradicts them. */
     private function memberFaqs(): string
     {
-        $faqs = PlusPage::current()->content['memberFaqs'] ?? PlusPage::defaults()['memberFaqs'];
+        $faqs = PlusPage::current()->content['memberFaqs'] ?? [];
         $lines = ['VEELGESTELDE VRAGEN TIJDENS EQUIBOOST (zoals ze in de app staan; de "ik" is Shelley)'];
         foreach ($faqs as $faq) {
             $lines[] = 'Vraag: '.$faq['question']."\nAntwoord: ".$faq['answer'];

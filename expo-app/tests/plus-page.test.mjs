@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
-const content = JSON.parse(await readFile(new URL('../../backend/resources/plus/content.json', import.meta.url), 'utf8'));
+const content = JSON.parse(await readFile(new URL('../../backend/database/migrations/support/protocol-page-content-2026-11-29.json', import.meta.url), 'utf8'));
 const code = ts.transpileModule(await readFile(new URL('../components/plus/PlusPage.tsx', import.meta.url), 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node, ...(node.type === 'Modal' && !node.props.visible ? [] : flatten(node.props?.children))] : [node];
 function screen(access = { intakeAvailable: true }, suppliedContent = content) {

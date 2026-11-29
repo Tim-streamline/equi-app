@@ -57,7 +57,7 @@ class PlusIntakeAccessTest extends TestCase
         $purchases = app(ProtocolPurchases::class);
         $key = (string) Str::uuid();
         $old = $purchases->prepare($user->id, $horse->id, $key);
-        PlusPage::create(['id' => PlusPage::PAGE_ID, 'content' => PlusPage::defaults(), 'protocol_price_cents' => 19900]);
+        PlusPage::current()->update(['protocol_price_cents' => 19900]);
         $this->assertSame(14700, $purchases->prepare($user->id, $horse->id, $key)->amount_cents);
         $first = $purchases->fulfillVerifiedPayment($old->id, 'verified-old', 14700, 'EUR');
         $first->update(['status' => 'completed']);
