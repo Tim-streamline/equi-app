@@ -6,6 +6,8 @@ use App\Models\Horse;
 use App\Models\User;
 use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -125,6 +127,11 @@ class SyncControllerEloquentEventsTest extends TestCase
             'name' => 'Nova',
             'status' => 'active',
         ]);
+        $protocol = $horse->protocols()->create(['title' => 'Protocol']);
+        $evaluationPath = 'evaluation/'.$protocol->id.'/left.jpg';
+        Storage::fake('local')->put($evaluationPath, 'evaluation photo');
+        DB::table('protocol_evaluation_photos')->insert(['id' => (string) Str::uuid(), 'protocol_id' => $protocol->id,
+            'slot' => 'links', 'path' => $evaluationPath, 'name' => 'left.jpg', 'mime' => 'image/jpeg']);
 
         $this->recordHorseEvents('deleting', 'deleted');
 
@@ -134,6 +141,8 @@ class SyncControllerEloquentEventsTest extends TestCase
         $this->assertDatabaseMissing('horses', [
             'id' => $horse->id,
         ]);
+        $this->assertDatabaseMissing('protocol_evaluation_photos', ['protocol_id' => $protocol->id]);
+        Storage::disk('local')->assertMissing($evaluationPath);
     }
 
     private function recordHorseEvents(string ...$events): void

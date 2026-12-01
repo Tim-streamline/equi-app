@@ -2,6 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dashboardForHorse, libraryPath } from '../lib/horse-dashboard.ts';
 
+test('a cached dashboard drops expired drafts and keeps submitted evaluations', async () => {
+  const { dashboardAtTime } = await import('../lib/horse-dashboard.ts');
+  const evaluation = { available: true, acceptingAnswers: true, discountExpiresAt: '2026-12-09T23:00:00Z' };
+  const draft = { id: 'draft', evaluation };
+  const sent = { id: 'submitted', evaluation: { ...evaluation, submitted: true, discountEligible: true } };
+  const data = { horseProtocols: [draft, sent], evaluationDrafts: [draft] };
+
+  assert.equal(dashboardAtTime(data, new Date('2026-12-09T22:59:59Z')).evaluationDrafts.length, 1);
+  const closed = dashboardAtTime(data, new Date('2026-12-09T23:00:00Z'));
+  assert.deepEqual(closed.evaluationDrafts, []);
+  assert.equal(closed.horseProtocols[0].evaluation.available, false);
+  assert.equal(closed.horseProtocols[1].evaluation.available, true);
+  assert.equal(closed.horseProtocols[1].evaluation.acceptingAnswers, false);
+  assert.equal(closed.horseProtocols[1].evaluation.discountEligible, false);
+});
+
 test('never renders the previous horse dashboard after a horse switch', () => {
   const previous = { horse: { id: 'horse-a' }, protocol: { currentWeek: 4 } };
   assert.equal(dashboardForHorse(previous, 'horse-b'), null);

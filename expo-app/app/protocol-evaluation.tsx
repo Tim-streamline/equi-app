@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { dashboardRequest } from '@/hooks/useHorseDashboard';
 import { accountSession } from '@/lib/account-session';
 import { registerRefreshProtection } from '@/lib/refresh-safety';
-import { reconcileEvaluation, evaluationComplete, evaluationDate, evaluationMoney, horsePossessive, type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
+import { EVALUATION_CLOSED_MESSAGE, reconcileEvaluation, evaluationComplete, evaluationDate, evaluationHasExpired, evaluationMoney, horsePossessive, type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
+import { useEvaluationClock } from '@/hooks/useEvaluationClock';
 import { HOME_NOTICE_BODY, HOME_NOTICE_LINK, HOME_NOTICE_LABEL, PLAIN_CARD } from '@/components/ui/styles';
 import { HealthEvaluation } from '@/components/evaluation/HealthEvaluation';
 
@@ -25,10 +26,14 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
   const [offer, setOffer] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [retry, setRetry] = useState(0);
   const pending = useRef(false), generation = useRef(0);
+  const now = useEvaluationClock(data?.form ? undefined : data?.discountExpiresAt);
+  const expired = evaluationHasExpired(data?.discountExpiresAt, now);
+  const canEdit = !expired && data?.acceptingAnswers !== false;
+  const discountActive = !expired && data?.discountEligible;
   usePreventRemove(busy, () => {});
   const dirty = data && Object.keys(data.questions).some(key => (answers[key] ?? '') !== (data.answers[key] ?? ''));
   const refreshReason = busy ? 'Wacht tot je evaluatie is opgeslagen.'
-    : dirty ? 'Bewaar je wijzigingen in de evaluatie of ga terug om ze te verwerpen.' : null;
+    : dirty && canEdit ? 'Bewaar je wijzigingen in de evaluatie of ga terug om ze te verwerpen.' : null;
   useEffect(() => {
     if (refreshReason) return registerRefreshProtection({ reason: () => refreshReason });
   }, [refreshReason]);
@@ -38,11 +43,14 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
     if (!protocolId) { setError('Open de evaluatie vanuit je herstelplan.'); return; }
     void dashboardRequest(`/api/protocols/${protocolId}/evaluation`).then((result: ProtocolEvaluationData) => {
       if (generation.current === current) { setData(result); setAnswers(result.answers ?? {}); }
-    }).catch(() => { if (generation.current === current) setError('De evaluatie kon niet worden geladen. Controleer je verbinding of probeer het later opnieuw.'); });
+    }).catch(failure => {
+      if (generation.current === current) setError(String(failure).includes('(410)') ? EVALUATION_CLOSED_MESSAGE
+        : 'De evaluatie kon niet worden geladen. Controleer je verbinding of probeer het later opnieuw.');
+    });
     return () => { generation.current++; };
   }, [protocolId, retry]);
   async function save(submit: boolean) {
-    if (!data || pending.current) return;
+    if (!data || !canEdit || pending.current) return;
     if (submit && !evaluationComplete(data.questions, answers)) { setError('Beantwoord alle vragen voordat je de evaluatie verstuurt.'); return; }
     const revision = accountSession.revision, current = generation.current;
     pending.current = true; setBusy(true); setError(''); setNotice('');
@@ -56,7 +64,10 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
     } catch (error) {
       const currentForm = () => current === generation.current && revision === accountSession.revision;
       if (!currentForm()) return;
-      if (String(error).includes('(412)')) {
+      if (String(error).includes('(410)')) {
+        setData({ ...data, acceptingAnswers: false });
+        setError(EVALUATION_CLOSED_MESSAGE);
+      } else if (String(error).includes('(412)')) {
         setError('Er is al een nieuwere versie van deze evaluatie opgeslagen. Je eigen antwoorden staan nog op dit scherm.');
         try {
           const latest: ProtocolEvaluationData = await dashboardRequest(`/api/protocols/${protocolId}/evaluation`);
@@ -87,23 +98,24 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
       else router.replace('/(tabs)/(pager)/home');
     }} />
     <KeyboardViewport><KeyboardScrollView contentContainerStyle={{ padding: 20, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
-      {!!error && <View accessibilityRole="alert" className="mb-4 rounded-xl bg-[#FFF0EC] p-4"><Text className={HOME_NOTICE_BODY}>{error}</Text>{!data && <Button title="Opnieuw proberen" onPress={() => setRetry(n => n + 1)} />}</View>}
+      {!!error && <View accessibilityRole="alert" className="mb-4 rounded-xl bg-[#FFF0EC] p-4"><Text className={HOME_NOTICE_BODY}>{error}</Text>{!data && error !== EVALUATION_CLOSED_MESSAGE && <Button title="Opnieuw proberen" onPress={() => setRetry(n => n + 1)} />}</View>}
       {!!notice && <View accessibilityRole="alert" className="mb-4 rounded-xl bg-mint-50 p-4"><Text className={HOME_NOTICE_BODY}>{notice}</Text></View>}
       {!data && !error && <ActivityIndicator color="#18BAB0" />}
       {data && !offer && <View className="gap-4">
         <Text className={HOME_NOTICE_LABEL}>{horsePossessive(data.horseName)} EquiBoost traject</Text>
         <Text className="font-bold text-[22px] leading-[28px] text-ink">Hoe gaat het nu met {data.horseName}?</Text>
         <Text className={HOME_NOTICE_BODY}>{data.completed ? 'Je herstelplan is afgerond.' : `Je huidige herstelplan loopt tot en met ${evaluationDate(data.endsOn)}.`} Vertel wat er is veranderd en hoe het uitvoeren van de adviezen is gegaan. Zo kan je therapeut met je meedenken over passende vervolgstappen.</Text>
+        {canEdit && <Text className={HOME_NOTICE_BODY}>Invullen kan tot en met {evaluationDate(data.submissionUntil ?? data.discountUntil)}.</Text>}
         {Object.entries(data.questions).map(([key, question], index) => <View key={key} className={`gap-3 ${PLAIN_CARD}`}>
           <Text className="font-semi text-[16px] leading-[23px] text-ink">{index + 1}. {question}</Text>
           {key in conflicts && <Text className={HOME_NOTICE_BODY}>Laatst opgeslagen antwoord: {conflicts[key] || '(leeg)'}</Text>}
-          <KeyboardTextInput accessibilityLabel={question} editable={!busy} multiline numberOfLines={5} textAlignVertical="top" maxLength={5000}
+          <KeyboardTextInput accessibilityLabel={question} editable={!busy && canEdit} multiline numberOfLines={5} textAlignVertical="top" maxLength={5000}
             value={answers[key] ?? ''} onChangeText={value => setAnswers(previous => ({ ...previous, [key]: value }))}
             className="min-h-[120px] rounded-xl border border-ink-8 bg-canvas p-3 font-sans text-[15px] leading-[23px] text-ink" />
         </View>)}
-        <Text className="font-sans text-[13px] leading-5 text-ink-70">{data.submittedAt ? 'Je evaluatie is verstuurd. Vul je antwoorden gerust aan en verstuur ze opnieuw om de wijzigingen met je therapeut te delen.' : 'Je kunt eerst een concept opslaan. Pas bij versturen worden je antwoorden zichtbaar voor je therapeut.'}</Text>
-        <Button title={busy ? 'Opslaan…' : data.submittedAt ? 'Gezondheidsevaluatie opnieuw versturen' : 'Verstuur mijn gezondheidsevaluatie'} disabled={busy} onPress={() => void save(true)} />
-        {!data.submittedAt && <Button title="Concept opslaan" variant="ghost" disabled={busy} onPress={() => void save(false)} />}
+        <Text className="font-sans text-[13px] leading-5 text-ink-70">{!canEdit ? EVALUATION_CLOSED_MESSAGE : data.submittedAt ? 'Je evaluatie is verstuurd. Vul je antwoorden gerust aan en verstuur ze opnieuw om de wijzigingen met je therapeut te delen.' : 'Je kunt eerst een concept opslaan. Pas bij versturen worden je antwoorden zichtbaar voor je therapeut.'}</Text>
+        {canEdit && <Button title={busy ? 'Opslaan…' : data.submittedAt ? 'Gezondheidsevaluatie opnieuw versturen' : 'Verstuur mijn gezondheidsevaluatie'} disabled={busy} onPress={() => void save(true)} />}
+        {canEdit && !data.submittedAt && <Button title="Concept opslaan" variant="ghost" disabled={busy} onPress={() => void save(false)} />}
         {!!data.submittedAt && <Pressable accessibilityRole="button" onPress={() => setOffer(true)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>Bekijk de mogelijkheden voor een vervolg →</Text></Pressable>}
       </View>}
       {data && offer && <View className="gap-5">
@@ -118,17 +130,17 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
           <Text className={HOME_NOTICE_BODY}>Bij een verlenging krijg je een nieuw persoonlijk herstelplan en drie maanden begeleiding, afgestemd op de actuele situatie.</Text>
         </View>
         <View className="gap-3 rounded-[22px] bg-mint-50 p-5">
-          <Text className="font-bold text-[19px] text-ink">{data.discountEligible ? `${data.discountPercent}% korting op je verlenging` : 'Je volgende EquiBoost traject'}</Text>
-          <Text className={HOME_NOTICE_BODY}>{data.discountEligible
+          <Text className="font-bold text-[19px] text-ink">{discountActive ? `${data.discountPercent}% korting op je verlenging` : 'Je volgende EquiBoost traject'}</Text>
+          <Text className={HOME_NOTICE_BODY}>{discountActive
             ? `Verleng je uiterlijk ${evaluationDate(data.discountUntil)}, binnen één week na afloop van je huidige herstelplan? Dan krijg je ${data.discountPercent}% korting op de geldende EquiBoost-prijs.`
             : `De kortingsperiode tot en met ${evaluationDate(data.discountUntil)} is afgelopen. Een volgend traject is mogelijk tegen de geldende EquiBoost-prijs.`}</Text>
-          {data.discountEligible && <Text className="font-sans text-[15px] text-ink-70 line-through">{evaluationMoney(data.basePriceCents)}</Text>}
-          <Text className="font-bold text-[26px] text-teal-700">{evaluationMoney(data.priceCents)} <Text className="font-sans text-[14px] text-ink">voor 3 maanden</Text></Text>
+          {discountActive && <Text className="font-sans text-[15px] text-ink-70 line-through">{evaluationMoney(data.basePriceCents)}</Text>}
+          <Text className="font-bold text-[26px] text-teal-700">{evaluationMoney(discountActive ? data.priceCents : data.basePriceCents)} <Text className="font-sans text-[14px] text-ink">voor 3 maanden</Text></Text>
         </View>
         <Text className={HOME_NOTICE_BODY}>Verlengen en betalen kan nog niet via de app. Bespreek het vervolg met je therapeut. Via dit scherm wordt geen aankoop of nieuw traject gestart.</Text>
         <Text className={HOME_NOTICE_BODY}>Neem hiervoor op de gebruikelijke manier contact op met je therapeut en vermeld dat je wilt verlengen.</Text>
         <Button title="Terug naar Home" onPress={() => router.replace('/(tabs)/(pager)/home')} />
-        <Pressable accessibilityRole="button" onPress={() => setOffer(false)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>Bekijk of wijzig je gezondheidsevaluatie →</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => setOffer(false)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>{canEdit ? 'Bekijk of wijzig je gezondheidsevaluatie →' : 'Bekijk je gezondheidsevaluatie →'}</Text></Pressable>
       </View>}
     </KeyboardScrollView></KeyboardViewport>
   </SafeAreaView>;

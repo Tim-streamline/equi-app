@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 
 class ProtocolEvaluation
 {
+    public const TIMEZONE = 'Europe/Amsterdam';
+
     /** Discount on a follow-up plan bought within a week after the last day. */
     public const FOLLOW_UP_DISCOUNT_PERCENT = 20;
 
@@ -72,13 +74,7 @@ class ProtocolEvaluation
         $record = $this->record($protocol);
         $timing = $this->timingFor($protocol, $now, $record);
 
-        return $timing['available'] && $timing['discountEligible'] && ($this->ownerAdvice($record)['outcome'] ?? null) !== 'stable';
-    }
-
-    /** The follow-up offer page: only after a visible "follow-up" advice and within the discount week. */
-    public function offerVisible(Protocol $protocol, ?object $record, array $timing): bool
-    {
-        return $timing['discountEligible'] && ($this->ownerAdvice($record)['outcome'] ?? null) === 'follow_up';
+        return $timing['acceptingAnswers'] && ($this->ownerAdvice($record)['outcome'] ?? null) !== 'stable';
     }
 
     /** The evaluation closed (one week after the last day) without being sent: "Evaluatie ontbreekt" in the admin. */
@@ -93,7 +89,7 @@ class ProtocolEvaluation
         }
         $timing = $this->evaluationTiming($protocol, $now, false, true);
 
-        return $timing['discountUntil'] !== null && $now->setTimezone('Europe/Amsterdam')->toDateString() > $timing['discountUntil'];
+        return $timing['closed'];
     }
 
     /** The uploaded photos of an evaluation. @return list<array{id: string, slot: string, url: string}> */
@@ -137,28 +133,36 @@ class ProtocolEvaluation
     /** timing() for an already fetched record() of this protocol. */
     public function timingFor(Protocol $protocol, CarbonImmutable $now, ?object $record): array
     {
-        return $this->evaluationTiming($protocol, $now, (bool) $record?->submitted_at, ! $this->writtenByAnotherOwner($protocol, $record));
+        $timing = $this->evaluationTiming($protocol, $now, (bool) $record?->submitted_at, ! $this->writtenByAnotherOwner($protocol, $record));
+        // Legacy evaluations offered renewal after submission without computing an advice.
+        return $timing + ['discountEligible' => $timing['acceptingAnswers'] && $timing['submitted']
+            && ($this->schemaVersion($record) === 1 || ($this->ownerAdvice($record)['outcome'] ?? null) === 'follow_up')];
     }
 
     private function evaluationTiming(Protocol $protocol, CarbonImmutable $now, bool $submitted, bool $ownerMatches): array
     {
         // Use one business timezone for the offer; client timezone cannot extend a discount.
-        $today = $now->setTimezone('Europe/Amsterdam')->startOfDay();
+        $today = $now->setTimezone(self::TIMEZONE)->startOfDay();
         $protocol->loadMissing('phases.weeks');
         $weeks = $protocol->scheduledWeeks();
         $end = $protocol->started_at && $weeks > 0
-            ? CarbonImmutable::parse($protocol->started_at->toDateString(), 'Europe/Amsterdam')->addWeeks($weeks)->subDay() : null;
+            ? CarbonImmutable::parse($protocol->started_at->toDateString(), self::TIMEZONE)->addWeeks($weeks)->subDay() : null;
+        $opens = $end?->subDays(14);
+        $deadline = $end?->addWeek();
+        $expires = $deadline?->addDay();
+        $closed = $expires !== null && $now->gte($expires);
         $available = $end && $protocol->published_at && $protocol->published_at->lte($now)
-            && in_array($protocol->status, ['active', 'completed'], true) && $today->gte($end->subDays(14))
-            // Not sent by the end of the discount week: the evaluation closes (a sent one stays readable).
-            && ($submitted || $today->lte($end->addDays(7)))
+            && in_array($protocol->status, ['active', 'completed'], true) && $today->gte($opens)
+            && ($submitted || ! $closed)
             && $ownerMatches;
-        return ['available' => (bool) $available, 'endsOn' => $end?->toDateString(),
+        $withinWindow = $available && ! $closed;
+        return ['available' => $available, 'acceptingAnswers' => $withinWindow, 'closed' => $closed,
+            'endsOn' => $end?->toDateString(), 'opensOn' => $opens?->toDateString(),
             // Home words its notice by these: already sent, or closed before the scheduled end.
             'submitted' => (bool) ($available && $submitted), 'completed' => $protocol->status === 'completed',
             'daysRemaining' => $end ? (int) $today->diffInDays($end, false) : null,
-            'discountUntil' => $end?->addDays(7)->toDateString(),
-            'discountEligible' => (bool) ($available && $today->lte($end->addDays(7)))];
+            'submissionUntil' => $deadline?->toDateString(), 'discountUntil' => $deadline?->toDateString(),
+            'discountExpiresAt' => $expires?->toIso8601ZuluString()];
     }
 
     /** Home shows drafts for all owned horses. The Protocol tab links submissions for the selected horse. */
@@ -182,7 +186,7 @@ class ProtocolEvaluation
                 $links['submittedEvaluations'][] = ['id' => $protocol->id, 'title' => $protocol->title, 'endsOn' => $evaluation['endsOn']];
             } else {
                 $links['evaluationDrafts'][] = ['id' => $protocol->id, 'horseId' => $protocol->horse_id,
-                    'horseName' => $protocol->horse->name, 'evaluation' => $evaluation];
+                    'horseName' => $protocol->horse->name, 'evaluation' => $evaluation + ['discountEligible' => false]];
             }
         }
         return $links;
@@ -198,6 +202,7 @@ class ProtocolEvaluation
         $version = $this->schemaVersion($record);
         $questions = $version === 1 ? $this->questionsFrom($record) : $this->form($protocol, $record);
         $base = (int) (PlusPage::current()->protocol_price_cents ?? 14700);
+        $offerVisible = $version !== 1 && $timing['discountEligible'];
         $discount = $timing['discountEligible'] ? self::FOLLOW_UP_DISCOUNT_PERCENT : 0;
         return $timing + ['protocolId' => $protocol->id, 'horseId' => $protocol->horse_id, 'schemaVersion' => $version,
             'advice' => $this->ownerAdvice($record), 'locked' => $this->adviceVisible($record),
@@ -211,7 +216,7 @@ class ProtocolEvaluation
             'priceCents' => (int) round($base * (100 - $discount) / 100),
             'discountPercent' => $discount,
             'durationMonths' => 3, 'photos' => $version === 1 ? [] : $this->photos($protocol),
-            'offer' => $version === 1 || ! $this->offerVisible($protocol, $record, $timing) ? null : [
+            'offer' => ! $offerVisible ? null : [
                 'content' => app(HealthEvaluationOffer::class)->content(),
                 'achieved' => app(HealthEvaluationForm::class)->achievements($questions, json_decode($record->answers, true) ?? []),
                 'work' => $this->ownerAdvice($record)['reasons'] ?? []]];

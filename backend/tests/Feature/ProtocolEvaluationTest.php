@@ -6,6 +6,7 @@ use App\Http\Middleware\AuthenticatePowerSyncJwt;
 use App\Mail\HealthEvaluationMail;
 use App\Models\Horse;
 use App\Models\IntakeAnswer;
+use App\Models\IntakeAttachment;
 use App\Models\PlusPage;
 use App\Models\Protocol;
 use App\Models\User;
@@ -14,8 +15,10 @@ use App\Support\HealthEvaluationSettings;
 use App\Support\ProtocolEvaluation;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ProtocolEvaluationTest extends TestCase
@@ -245,8 +248,42 @@ class ProtocolEvaluationTest extends TestCase
         $this->assertTrue($open['available']);
         $this->assertSame(14, $open['daysRemaining']);
         $this->assertSame('2026-12-02', $open['endsOn']);
-        $this->assertTrue($service->timing($protocol, CarbonImmutable::parse('2026-12-09 23:59:59', 'Europe/Amsterdam'))['discountEligible']);
-        $this->assertFalse($service->timing($protocol, CarbonImmutable::parse('2026-12-10 00:00:00', 'Europe/Amsterdam'))['discountEligible']);
+        $this->assertSame('2026-11-18', $open['opensOn']);
+        $this->assertSame('2026-12-09', $open['submissionUntil']);
+        $this->assertSame($open['submissionUntil'], $open['discountUntil']);
+        $this->assertSame('2026-12-09T23:00:00Z', $open['discountExpiresAt']);
+        $this->assertTrue($service->timing($protocol, CarbonImmutable::parse('2026-12-09T22:59:59Z'))['acceptingAnswers']);
+        $this->assertFalse($service->timing($protocol, CarbonImmutable::parse('2026-12-09T23:00:00Z'))['acceptingAnswers']);
+
+        $protocol->update(['started_at' => '2026-04-25', 'published_at' => '2026-04-24 12:00:00']);
+        $summer = $service->timing($protocol, CarbonImmutable::parse('2026-07-10T21:59:59Z'));
+        $this->assertSame('2026-07-03', $summer['endsOn']);
+        $this->assertSame('2026-07-10', $summer['submissionUntil']);
+        $this->assertSame('2026-07-10T22:00:00Z', $summer['discountExpiresAt']);
+        $this->assertTrue($summer['acceptingAnswers']);
+        $this->assertFalse($service->timing($protocol, CarbonImmutable::parse('2026-07-10T22:00:00Z'))['acceptingAnswers']);
+    }
+
+    public function test_a_last_day_submission_can_earn_the_discount_and_stays_readable_after_midnight(): void
+    {
+        $protocol = $this->plan();
+        $unsent = $protocol->horse->protocols()->create(['title' => 'Onverstuurd', 'status' => 'completed',
+            'total_weeks' => 10, 'started_at' => '2026-09-24', 'published_at' => '2026-09-23 12:00:00']);
+        $this->owner($protocol->horse->owner_id);
+        $this->travelTo(CarbonImmutable::parse('2026-12-09 23:59:59', 'Europe/Amsterdam'));
+        $this->submit($protocol, ['general' => 'Sterk verslechterd'])->assertOk()
+            ->assertJsonPath('acceptingAnswers', true)->assertJsonPath('submitted', true)
+            ->assertJsonPath('submissionUntil', '2026-12-09')->assertJsonPath('discountExpiresAt', '2026-12-09T23:00:00Z')
+            ->assertJsonPath('discountPercent', 20)->assertJsonPath('advice.outcome', 'follow_up')->assertJsonStructure(['offer' => ['content']]);
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-10 00:00:00', 'Europe/Amsterdam'));
+        $sent = $this->getJson($this->url($protocol))->assertOk()->assertJsonPath('acceptingAnswers', false)
+            ->assertJsonPath('advice.outcome', 'follow_up')->assertJsonPath('discountPercent', 0)->assertJsonPath('offer', null)->json();
+        $this->getJson($this->url($unsent))->assertGone();
+        $this->postJson($this->url($protocol), ['submit' => true, 'answers' => $sent['answers'], 'question_version' => $sent['questionVersion']])->assertGone();
+        $this->post($this->url($unsent).'/photos', ['slot' => 'links', 'file' => UploadedFile::fake()->image('photo.jpg', 800, 600)],
+            ['Accept' => 'application/json'])->assertGone();
+        $this->assertDatabaseMissing('protocol_evaluation_photos', ['protocol_id' => $unsent->id]);
     }
 
     public function test_home_knows_a_sent_evaluation(): void
@@ -267,7 +304,8 @@ class ProtocolEvaluationTest extends TestCase
         $protocol = $this->plan();
         PlusPage::create(['id' => PlusPage::PAGE_ID, 'content' => PlusPage::defaults(), 'protocol_price_cents' => 14700]);
         $this->owner($protocol->horse->owner_id);
-        $this->getJson($this->url($protocol))->assertOk()->assertJsonPath('priceCents', 11760)->assertJsonPath('discountPercent', 20);
+        $this->getJson($this->url($protocol))->assertOk()->assertJsonPath('priceCents', 14700)->assertJsonPath('discountPercent', 0);
+        $this->submit($protocol, ['general' => 'Sterk verslechterd'])->assertOk()->assertJsonPath('priceCents', 11760)->assertJsonPath('discountPercent', 20);
         $this->assertDatabaseCount('protocols', 1);
         $this->assertSame(0, DB::table('protocol_purchases')->count());
     }
@@ -303,14 +341,19 @@ class ProtocolEvaluationTest extends TestCase
         $this->assertSame(0, $reminders->send($protocol, $at('2026-11-18', '15:00')), 'Each message once');
         $this->assertSame(0, $reminders->send($protocol, $at('2026-11-21')), 'The invitation was already sent');
         $this->assertSame(1, $reminders->send($protocol, $at('2026-11-23')));
+        $this->assertSame(1, $reminders->send($protocol, $at('2026-11-24')));
+        $this->assertSame(1, $reminders->send($protocol, $at('2026-11-25')));
         Mail::assertSent(HealthEvaluationMail::class, fn ($mail) => $mail->kind === 'open' && $mail->subjectLine() === 'Hoe nu verder met de gezondheid van Moos?'
-            && $mail->name === 'Sanne' && $mail->endDate === '2 december' && $mail->deadline === '25 november');
-        Mail::assertSent(HealthEvaluationMail::class, fn ($mail) => $mail->kind === 'reminder_5');
-        $this->assertStringContainsString('Groetjes,', (new HealthEvaluationMail('reminder_7', 'Sanne', 'Moos', '2 december', '25 november', '9 december', '€117,60', '€147,00'))->render());
+            && $mail->name === 'Sanne' && $mail->endDate === '2 december');
+        foreach (['open', 'reminder_5', 'reminder_6', 'reminder_7'] as $kind) {
+            Mail::assertSent(HealthEvaluationMail::class, fn ($mail) => $mail->kind === $kind && $mail->deadline === '9 december'
+                && str_contains($mail->pushBody(), '9 december') && str_contains($mail->render(), 'uiterlijk 9 december'));
+        }
 
-        $this->owner($protocol->horse->owner_id);
-        $this->submit($protocol)->assertOk();
-        $this->assertSame(0, $reminders->send($protocol, $at('2026-11-24')), 'No reminder after sending');
+        $sent = $this->plan();
+        $this->owner($sent->horse->owner_id);
+        $this->submit($sent)->assertOk();
+        $this->assertSame(0, $reminders->send($sent, $at('2026-11-25')), 'No reminder after sending');
     }
 
     public function test_discount_reminders_only_when_switched_on_and_after_a_visible_follow_up_advice(): void
@@ -354,6 +397,33 @@ class ProtocolEvaluationTest extends TestCase
         $this->get('/admin/evaluation-photos/'.$photo)->assertOk();
         $this->get('/admin/horses/'.$protocol->horse_id)->assertOk()->assertInertia(fn ($page) => $page->has('evaluations.0.photos', 4)
             ->where('evaluations.0.sections.5.items.0.photos', ['links', 'rechts', 'voor', 'achter']));
+    }
+
+    public function test_both_bulk_delete_actions_clean_up_evaluation_photos_and_keep_intake_files_when_requested(): void
+    {
+        $this->admin();
+        foreach (['delete', 'delete_protocol'] as $action) {
+            $protocol = $this->plan();
+            $this->owner($protocol->horse->owner_id);
+            $this->photos($protocol, ['links']);
+            $evaluationPath = DB::table('protocol_evaluation_photos')->where('protocol_id', $protocol->id)->value('path');
+            $intake = IntakeAttachment::create(['booking_id' => $protocol->intake_booking_id, 'section_key' => 'paard',
+                'field_key' => 'foto', 'name' => 'intake.jpg', 'path' => 'intake/'.$protocol->intake_booking_id.'/intake.jpg', 'mime' => 'image/jpeg']);
+            Storage::disk('local')->put($intake->path, 'intake photo');
+            Storage::disk('local')->assertExists($evaluationPath);
+
+            $this->post('/admin/protocols/bulk', ['action' => $action, 'ids' => [$protocol->id], 'confirmed' => true])
+                ->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertDatabaseMissing('protocol_evaluation_photos', ['protocol_id' => $protocol->id]);
+            Storage::disk('local')->assertMissing($evaluationPath);
+            if ($action === 'delete_protocol') {
+                $this->assertModelExists($intake);
+                Storage::disk('local')->assertExists($intake->path);
+            } else {
+                $this->assertModelMissing($intake);
+                Storage::disk('local')->assertMissing($intake->path);
+            }
+        }
     }
 
     public function test_a_follow_up_advice_shows_the_offer_with_at_least_two_reasons_within_the_discount_week(): void

@@ -22,8 +22,16 @@ class ProtocolEvaluationController extends Controller
     {
         $this->authorizeProtocol($request, $protocol);
         $payload = $service->payload($protocol, CarbonImmutable::now());
+        abort_if(! $payload['available'] && $payload['closed'], 410, 'De inzendtermijn voor deze evaluatie is verstreken.');
         abort_unless($payload['available'], 422, 'De evaluatie is beschikbaar vanaf twee weken voor het einde van je herstelplan.');
         return response()->json($payload)->header('Cache-Control', 'private, no-store');
+    }
+
+    private function ensureOpen(ProtocolEvaluation $service, Protocol $protocol, ?object $record): void
+    {
+        $timing = $service->timingFor($protocol, CarbonImmutable::now(), $record);
+        abort_if($timing['closed'], 410, 'De inzendtermijn voor deze evaluatie is verstreken.');
+        abort_unless($timing['acceptingAnswers'], 422, 'De evaluatie staat niet open.');
     }
 
     public function save(Request $request, Protocol $protocol, ProtocolEvaluation $service)
@@ -48,7 +56,7 @@ class ProtocolEvaluationController extends Controller
             $protocol = Protocol::whereKey($protocol->id)->lockForUpdate()->firstOrFail();
             $this->authorizeProtocol($request, $protocol);
             $old = $service->record($protocol);
-            abort_unless($service->timingFor($protocol, CarbonImmutable::now(), $old)['available'], 422);
+            $this->ensureOpen($service, $protocol, $old);
             $questions = $service->questionsFrom($old);
             abort_unless(hash_equals($service->questionVersion($questions), $data['question_version']), 409, 'De evaluatievragen zijn aangepast. Heropen het formulier.');
             $revision = (int) ($old->revision ?? 0);
@@ -76,7 +84,7 @@ class ProtocolEvaluationController extends Controller
             $protocol = Protocol::whereKey($protocol->id)->lockForUpdate()->firstOrFail();
             $this->authorizeProtocol($request, $protocol);
             $old = $service->record($protocol);
-            abort_unless($service->timingFor($protocol, CarbonImmutable::now(), $old)['available'], 422);
+            $this->ensureOpen($service, $protocol, $old);
             $definition = $service->form($protocol, $old);
             abort_unless(hash_equals($service->questionVersion($definition), $data['question_version']), 409, 'De evaluatievragen zijn aangepast. Heropen het formulier.');
             $revision = (int) ($old->revision ?? 0);

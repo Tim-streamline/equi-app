@@ -27,7 +27,7 @@ test('an evaluation stays open through a pending save and conflict refetch', asy
   const { default: ts } = await import('typescript');
   const helpers = await import('../lib/protocol-evaluation.ts');
   const jsx = (type, props) => ({ type, props });
-  const state = [], effects = [], stored = { horseName: 'Nova', revision: 0, questions: { a: 'Hoe gaat het?', b: 'Wat viel op?' }, answers: {}, questionVersion: 'v' };
+  const state = [], effects = [], stored = { horseName: 'Nova', revision: 0, questions: { a: 'Hoe gaat het?', b: 'Wat viel op?' }, answers: {}, questionVersion: 'v', discountUntil: '2026-12-09' };
   let cursor = 0, guard, destination, back = 0, fetches = 0, saves = 0, rejectSave, finishRefresh;
   const safety = new RefreshSafety();
   const modules = {
@@ -50,6 +50,7 @@ test('an evaluation stays open through a pending save and conflict refetch', asy
     '@/components/ui/SubHeader': { SubHeader: 'Header' }, '@/components/ui/Button': { Button: 'Button' },
     '@/lib/refresh-safety': { registerRefreshProtection: safety.register }, '@/components/evaluation/HealthEvaluation': { HealthEvaluation: 'HealthEvaluation' },
     '@/lib/account-session': { accountSession: { revision: 0 } }, '@/lib/protocol-evaluation': helpers, '@/components/ui/styles': {},
+    '@/hooks/useEvaluationClock': { useEvaluationClock: () => Date.now() },
     '@/hooks/useHorseDashboard': { dashboardRequest: (_url, body) => {
       if (body && ++saves === 1) return Promise.resolve({ ...stored, revision: 1, answers: { b: body.answers.b.trim() } });
       if (body) return new Promise((_, reject) => { rejectSave = reject; });

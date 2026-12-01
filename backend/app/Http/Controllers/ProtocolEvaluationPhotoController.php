@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Protocol;
 use App\Rules\IntakePhotoDimensions;
 use App\Support\HealthEvaluationForm;
+use App\Support\HealthEvaluationPhotos;
 use App\Support\ProtocolEvaluation;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -21,26 +22,37 @@ class ProtocolEvaluationPhotoController extends Controller
         abort_unless($protocol->horse->owner_id === $owner && $protocol->horse->status === 'active', 404);
         $data = $request->validate(['slot' => ['required', 'in:'.implode(',', array_keys(HealthEvaluationForm::PHOTO_SLOTS))],
             'file' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:15360', new IntakePhotoDimensions]]);
-        $record = $service->record($protocol);
-        abort_unless($service->timingFor($protocol, CarbonImmutable::now(), $record)['available'], 422, 'De evaluatie is niet meer open.');
-        abort_if($service->adviceVisible($record), 423, 'Je gezondheidsevaluatie is al beoordeeld en kan niet meer worden gewijzigd.');
         $file = $request->file('file');
-        $path = $file->store('evaluation/'.$protocol->id, 'local');
+        $path = null;
         try {
-            $photo = DB::transaction(function () use ($protocol, $data, $file, $path) {
-                $old = DB::table('protocol_evaluation_photos')->where('protocol_id', $protocol->id)->where('slot', $data['slot'])->lockForUpdate()->first();
+            DB::transaction(function () use ($protocol, $service, $owner, $data, $file, &$path) {
+                // Serialize photo changes with submission and any deletion that cascades to these rows.
+                $protocol = Protocol::whereKey($protocol->id)->lockForUpdate()->firstOrFail();
+                abort_unless($protocol->horse->owner_id === $owner && $protocol->horse->status === 'active', 404);
+                $record = $service->record($protocol);
+                $timing = $service->timingFor($protocol, CarbonImmutable::now(), $record);
+                abort_if($timing['closed'], 410, 'De inzendtermijn voor deze evaluatie is verstreken.');
+                abort_unless($timing['acceptingAnswers'], 422, 'De evaluatie staat niet open.');
+                abort_if($service->adviceVisible($record), 423, 'Je gezondheidsevaluatie is al beoordeeld en kan niet meer worden gewijzigd.');
+
+                $path = $file->store('evaluation/'.$protocol->id, 'local');
+                if ($path === false) {
+                    throw new \RuntimeException('Could not store health evaluation photo.');
+                }
+                $slot = DB::table('protocol_evaluation_photos')->where('protocol_id', $protocol->id)->where('slot', $data['slot']);
+                $old = (clone $slot)->value('path');
                 $id = (string) Str::uuid();
-                DB::table('protocol_evaluation_photos')->where('protocol_id', $protocol->id)->where('slot', $data['slot'])->delete();
+                $slot->delete();
                 DB::table('protocol_evaluation_photos')->insert(['id' => $id, 'protocol_id' => $protocol->id, 'slot' => $data['slot'], 'path' => $path,
                     'name' => mb_substr(basename($file->getClientOriginalName()), 0, 255), 'mime' => $file->getMimeType(), 'created_at' => now(), 'updated_at' => now()]);
                 if ($old) {
-                    DB::afterCommit(fn () => Storage::disk('local')->delete($old->path));
+                    HealthEvaluationPhotos::deleteAfterCommit([$old]);
                 }
-
-                return $id;
             });
         } catch (\Throwable $error) {
-            Storage::disk('local')->delete($path);
+            if ($path) {
+                Storage::disk('local')->delete($path);
+            }
             throw $error;
         }
 

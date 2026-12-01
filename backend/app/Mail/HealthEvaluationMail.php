@@ -2,13 +2,16 @@
 
 namespace App\Mail;
 
+use App\Support\ProtocolEvaluation;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
-/** The plain text mails about the health evaluation and the follow-up discount (texts approved 28-11-2026). */
+/** The plain text mails about the health evaluation and the follow-up discount. */
 class HealthEvaluationMail extends Mailable
 {
+    public int $discountPercent = ProtocolEvaluation::FOLLOW_UP_DISCOUNT_PERCENT;
+
     public function __construct(
         public string $kind,
         public string $name,
@@ -27,11 +30,11 @@ class HealthEvaluationMail extends Mailable
         return match ($this->kind) {
             'open' => "Hoe nu verder met de gezondheid van {$horse}?",
             'reminder_5' => "Wat heeft {$horse} na EquiBoost nodig?",
-            'reminder_6' => "Belangrijk: morgen sluit de gezondheidsevaluatie van {$horse}",
-            'reminder_7' => "Vandaag sluit de gezondheidsevaluatie van {$horse}",
+            'reminder_6' => "Heb je de gezondheidsevaluatie van {$horse} al ingevuld?",
+            'reminder_7' => "Je gezondheidsevaluatie voor {$horse} staat klaar",
             'discount_5' => "Geef het herstelproces van {$horse} de tijd die nodig is",
-            'discount_6' => "Nog één dag 20% korting op het vervolgtraject van {$horse}",
-            'discount_7' => "Laatste dag: 20% korting op het vervolgtraject van {$horse}",
+            'discount_6' => "Nog één dag {$this->discountPercent}% korting op het vervolgtraject van {$horse}",
+            'discount_7' => "Laatste dag: {$this->discountPercent}% korting op het vervolgtraject van {$horse}",
         };
     }
 
@@ -39,8 +42,8 @@ class HealthEvaluationMail extends Mailable
     public function pushBody(): string
     {
         return str_starts_with($this->kind, 'discount')
-            ? 'Bekijk je persoonlijke advies en het vervolgtraject in de app.'
-            : 'Je vindt de gezondheidsevaluatie op het startscherm van de app.';
+            ? "Je vervolgkorting geldt tot en met {$this->discountUntil}. Bekijk je advies in de app."
+            : "Vul de gezondheidsevaluatie uiterlijk {$this->deadline} in via het startscherm.";
     }
 
     public function envelope(): Envelope

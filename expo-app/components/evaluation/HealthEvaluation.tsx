@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { dashboardRequest } from '@/hooks/useHorseDashboard';
 import { accountSession } from '@/lib/account-session';
 import { registerRefreshProtection } from '@/lib/refresh-safety';
-import { type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
+import { EVALUATION_CLOSED_MESSAGE, evaluationDate, evaluationHasExpired, type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
+import { useEvaluationClock } from '@/hooks/useEvaluationClock';
 import { missing, shownAnswers, toggleMulti, visibleQuestions, visibleSteps, type HealthAnswers, type HealthForm, type HealthPhoto, type HealthQuestion, type HealthStep } from '@/lib/health-evaluation';
 import { EvaluationPhotos } from '@/components/evaluation/EvaluationPhotos';
 import { FollowUpOffer } from '@/components/evaluation/FollowUpOffer';
@@ -36,16 +37,19 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
   const photoSlots = photos.map(p => p.slot);
   const pending = useRef(false);
   const scroll = useRef<KeyboardScrollView>(null);
+  const now = useEvaluationClock(data.discountExpiresAt);
+  const expired = evaluationHasExpired(data.discountExpiresAt, now) || data.acceptingAnswers === false;
+  const canEdit = !expired && !data.locked;
   usePreventRemove(busy, () => {});
   const dirty = JSON.stringify(shownAnswers(data.form, answers)) !== JSON.stringify(shownAnswers(data.form, saved));
-  const refreshReason = busy ? 'Wacht tot je evaluatie is opgeslagen.' : dirty ? 'Bewaar je antwoorden of ga terug om ze te verwerpen.' : null;
+  const refreshReason = busy ? 'Wacht tot je evaluatie is opgeslagen.' : dirty && canEdit ? 'Bewaar je antwoorden of ga terug om ze te verwerpen.' : null;
   useEffect(() => { if (refreshReason) return registerRefreshProtection({ reason: () => refreshReason }); }, [refreshReason]);
 
   const steps = visibleSteps(data.form, answers);
   const step = steps[Math.min(index, steps.length - 1)];
   const formSteps = steps.filter(s => !s.kind);
   const position = formSteps.indexOf(step);
-  const errors = showErrors ? missing(step, answers, photoSlots) : [];
+  const errors = showErrors && canEdit ? missing(step, answers, photoSlots) : [];
   const set = (id: string, value: HealthAnswers[string] | undefined) => setAnswers(previous => {
     const next = { ...previous };
     if (value === undefined) delete next[id]; else next[id] = value;
@@ -54,7 +58,7 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
   const top = () => scroll.current?.scrollTo({ y: 0, animated: false });
 
   async function save(submit: boolean) {
-    if (pending.current) return;
+    if (pending.current || !canEdit) return;
     const revision = accountSession.revision;
     pending.current = true; setBusy(true); setError(''); setNotice('');
     try {
@@ -66,7 +70,9 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
       if (submit) { setView('result'); top(); } else setNotice('Je concept is opgeslagen. Je kunt later verdergaan.');
     } catch (failure) {
       const message = String(failure);
-      setError(message.includes('(412)') ? 'Er is al een nieuwere versie van deze evaluatie opgeslagen op een ander apparaat. Sluit dit scherm en open de evaluatie opnieuw.'
+      if (message.includes('(410)')) setData(previous => ({ ...previous, acceptingAnswers: false }));
+      setError(message.includes('(410)') ? EVALUATION_CLOSED_MESSAGE
+        : message.includes('(412)') ? 'Er is al een nieuwere versie van deze evaluatie opgeslagen op een ander apparaat. Sluit dit scherm en open de evaluatie opnieuw.'
         : message.includes('(409)') ? 'De vragen zijn intussen aangepast. Sluit dit scherm en open de evaluatie opnieuw.'
         : message.includes('(423)') ? 'Je gezondheidsevaluatie is al beoordeeld en kan niet meer worden gewijzigd.'
         : message.includes('(422)') ? 'Nog niet alle vragen zijn beantwoord. Controleer je antwoorden en probeer het opnieuw.'
@@ -76,16 +82,24 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
 
   function next() {
     if (step.kind === 'intro') { setIndex(i => i + 1); top(); return; }
-    if (missing(step, answers, photoSlots).length) { setShowErrors(true); return; }
+    if (canEdit && missing(step, answers, photoSlots).length) { setShowErrors(true); return; }
     setShowErrors(false); setNotice(''); setError('');
-    if (steps[index + 1]?.kind === 'done') { void save(true); return; }
+    if (steps[index + 1]?.kind === 'done') {
+      if (canEdit) void save(true);
+      else { setView('result'); top(); }
+      return;
+    }
     setIndex(i => i + 1); top();
   }
 
   function back() {
     if (pending.current) return;
     if (view === 'offer') { setView('result'); return; }
-    if (view === 'form' && index > 0) { setIndex(i => i - 1); setShowErrors(false); top(); return; }
+    if (view === 'form' && index > 0) {
+      if (index === 1 && data.submittedAt) setView('result');
+      else setIndex(i => i - 1);
+      setShowErrors(false); top(); return;
+    }
     if (router.canGoBack()) router.back(); else router.replace('/(tabs)/(pager)/home');
   }
 
@@ -100,15 +114,19 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
       {!!error && <View accessibilityRole="alert" className="mb-4 rounded-xl bg-[#FFF0EC] p-4"><Text className={HOME_NOTICE_BODY}>{error}</Text></View>}
       {!!notice && <View accessibilityRole="alert" className="mb-4 rounded-xl bg-mint-50 p-4"><Text className={HOME_NOTICE_BODY}>{notice}</Text></View>}
       {view === 'form' && <View className="gap-4">
+        {expired && error !== EVALUATION_CLOSED_MESSAGE && <Text accessibilityRole="alert" className={HOME_NOTICE_BODY}>{EVALUATION_CLOSED_MESSAGE}</Text>}
         {step.kind === 'intro' ? <Intro data={data} /> : <StepView step={step} answers={answers} errors={errors} set={set} complaints={data.form.complaints}
-          photos={photos} onPhotos={setPhotos} protocolId={protocolId} disabled={busy || !!data.locked} />}
-        {showErrors && errors.length > 0 && <Text accessibilityRole="alert" className="font-semi text-[14px] text-danger">Beantwoord de gemarkeerde vragen om verder te gaan.</Text>}
-        <Button title={busy ? 'Opslaan…' : step.kind === 'intro' ? 'Start de evaluatie' : isLast ? 'Verstuur mijn gezondheidsevaluatie' : 'Volgende'} disabled={busy} onPress={next} />
-        {step.kind !== 'intro' && !data.submittedAt && <Button title="Concept opslaan en later verdergaan" variant="text" disabled={busy} onPress={() => void save(false)} />}
+          photos={photos} onPhotos={setPhotos} protocolId={protocolId} disabled={busy || !canEdit} />}
+        {errors.length > 0 && <Text accessibilityRole="alert" className="font-semi text-[14px] text-danger">Beantwoord de gemarkeerde vragen om verder te gaan.</Text>}
+        <Button title={busy ? 'Opslaan…' : step.kind === 'intro' ? 'Start de evaluatie' : isLast
+          ? (canEdit ? 'Verstuur mijn gezondheidsevaluatie' : 'Terug naar je evaluatie') : 'Volgende'}
+          disabled={busy || (!canEdit && !data.submittedAt)} onPress={next} />
+        {canEdit && step.kind !== 'intro' && !data.submittedAt && <Button title="Concept opslaan en later verdergaan" variant="text" disabled={busy} onPress={() => void save(false)} />}
       </View>}
-      {view === 'result' && <Result data={data} onEdit={() => { setIndex(1); setView('form'); top(); }} onOffer={() => { setView('offer'); top(); }} />}
+      {view === 'result' && <Result data={data} canEdit={canEdit} offerActive={!expired && !!data.offer}
+        onEdit={() => { setIndex(1); setView('form'); top(); }} onOffer={() => { setView('offer'); top(); }} />}
       {view === 'offer' && data.offer && <FollowUpOffer offer={data.offer} horse={data.horseName} percent={data.discountPercent}
-        basePriceCents={data.basePriceCents} priceCents={data.priceCents} discountUntil={data.discountUntil} />}
+        basePriceCents={data.basePriceCents} priceCents={data.priceCents} discountUntil={data.discountUntil} discountExpiresAt={data.discountExpiresAt} />}
     </KeyboardScrollView></KeyboardViewport>
   </SafeAreaView>;
 }
@@ -121,6 +139,7 @@ function Intro({ data }: { data: Data }) {
       <Text className="font-bold text-[24px] leading-[30px] text-white">Hoe staat {data.horseName} er nu voor?</Text>
       <Text className="font-sans text-[15px] leading-[23px] text-teal-50">De afgelopen drie maanden heb je gericht gewerkt aan de gezondheid van {data.horseName}. Met deze evaluatie brengen we opnieuw in kaart waar jullie nu staan, en wat {data.horseName} vanaf nu nodig heeft.</Text>
       <Text className="font-sans text-[15px] leading-[23px] text-teal-50">Het invullen duurt ongeveer 10 minuten. Je kunt tussendoor een concept opslaan.</Text>
+      <Text className="font-sans text-[15px] leading-[23px] text-teal-50">Invullen kan tot en met {evaluationDate(data.submissionUntil ?? data.discountUntil)}.</Text>
     </View>
     {names.map((name, i) => <View key={name} className="flex-row items-center gap-3 rounded-2xl bg-white p-3.5">
       <View className="h-7 w-7 items-center justify-center rounded-full bg-mint-50"><Text className="font-bold text-[13px] text-teal-800">{i + 1}</Text></View>
@@ -175,14 +194,14 @@ function QuestionView({ question, answers, set, photos, onPhotos, protocolId, di
     {question.type === 'photos' && <EvaluationPhotos question={question} photos={photos} protocolId={protocolId} disabled={disabled} onPhotos={onPhotos}
       caption={typeof answers[`${question.id}_caption`] === 'string' ? answers[`${question.id}_caption`] as string : ''} onCaption={text => set(`${question.id}_caption`, text)} />}
     {question.type === 'choice' && <View className="mt-3 flex-row flex-wrap gap-2">
-      {question.options!.map(option => <Pressable key={option} accessibilityRole="radio" accessibilityState={{ selected: value === option }}
+      {question.options!.map(option => <Pressable key={option} accessibilityRole="radio" accessibilityState={{ selected: value === option }} disabled={disabled}
         onPress={() => set(question.id, option)} className={chipClass(value === option)}><Text className={chipText(value === option)}>{option}</Text></Pressable>)}
     </View>}
     {question.type === 'multi' && <>
       <View className="mt-3 flex-row flex-wrap gap-2">
         {question.options!.map(option => {
           const on = Array.isArray(value) && value.includes(option);
-          return <Pressable key={option} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+          return <Pressable key={option} accessibilityRole="checkbox" accessibilityState={{ checked: on }} disabled={disabled}
             onPress={() => set(question.id, toggleMulti(question, value as string[] | undefined, option))} className={chipClass(on)}>
             <Text className={chipText(on)}>{on ? '✓ ' : ''}{option}</Text></Pressable>;
         })}
@@ -191,16 +210,16 @@ function QuestionView({ question, answers, set, photos, onPhotos, protocolId, di
         const details = (answers[`${question.id}_details`] ?? {}) as Record<string, string>;
         return <View key={option} className="mt-4">
           <Text className="font-semi text-[13px] text-ink">{option === 'Overig' ? 'Overig, namelijk' : option}</Text>
-          <KeyboardTextInput accessibilityLabel={`Toelichting ${option}`} placeholder="Licht kort toe" maxLength={1000} value={details[option] ?? ''}
+          <KeyboardTextInput accessibilityLabel={`Toelichting ${option}`} placeholder="Licht kort toe" maxLength={1000} value={details[option] ?? ''} editable={!disabled}
             onChangeText={text => set(`${question.id}_details`, { ...details, [option]: text })} className="mt-2 rounded-[14px] border border-ink-15 bg-canvas p-3 font-sans text-[15px] text-ink" />
         </View>;
       })}
     </>}
-    {question.type === 'text' && <KeyboardTextInput accessibilityLabel={question.label} multiline numberOfLines={4} textAlignVertical="top" maxLength={5000}
+    {question.type === 'text' && <KeyboardTextInput accessibilityLabel={question.label} multiline numberOfLines={4} textAlignVertical="top" maxLength={5000} editable={!disabled}
       placeholder={question.placeholder ?? 'Typ je antwoord'} value={typeof value === 'string' ? value : ''} onChangeText={text => set(question.id, text)} className={INPUT} />}
     {question.type === 'scale' && <>
       <View className="mt-3 flex-row justify-between gap-1">
-        {Array.from({ length: 11 }, (_, n) => <Pressable key={n} accessibilityRole="radio" accessibilityLabel={`${n} van 10`} accessibilityState={{ selected: value === n }}
+        {Array.from({ length: 11 }, (_, n) => <Pressable key={n} accessibilityRole="radio" accessibilityLabel={`${n} van 10`} accessibilityState={{ selected: value === n }} disabled={disabled}
           onPress={() => set(question.id, n)} className={`aspect-square flex-1 items-center justify-center rounded-[10px] border ${value === n ? 'border-teal-800 bg-teal-800' : 'border-ink-15 bg-white'}`}>
           <Text className={`font-sans text-[14px] ${value === n ? 'text-white' : 'text-ink'}`}>{n}</Text></Pressable>)}
       </View>
@@ -211,7 +230,7 @@ function QuestionView({ question, answers, set, photos, onPhotos, protocolId, di
       return <View key={row.id} className="mt-3 border-t border-ink-8 pt-3">
         <Text className="font-semi text-[14px] text-ink">{row.label}</Text>
         <View className="mt-2 flex-row flex-wrap gap-1.5">
-          {question.options!.map(option => <Pressable key={option} accessibilityRole="radio" accessibilityLabel={`${row.label}: ${option}`} accessibilityState={{ selected: current === option }}
+          {question.options!.map(option => <Pressable key={option} accessibilityRole="radio" accessibilityLabel={`${row.label}: ${option}`} accessibilityState={{ selected: current === option }} disabled={disabled}
             onPress={() => set(question.id, { ...((value ?? {}) as Record<string, string>), [row.id]: option })}
             className={`rounded-[10px] border px-2.5 py-2 ${current === option ? 'border-teal-800 bg-teal-800' : 'border-ink-15 bg-white'}`}>
             <Text className={`font-sans text-[12.5px] ${current === option ? 'text-white' : 'text-ink'}`}>{option}</Text></Pressable>)}
@@ -221,16 +240,20 @@ function QuestionView({ question, answers, set, photos, onPhotos, protocolId, di
   </View>;
 }
 
-function Result({ data, onEdit, onOffer }: { data: Data; onEdit: () => void; onOffer: () => void }) {
+function Result({ data, canEdit, offerActive, onEdit, onOffer }: { data: Data; canEdit: boolean; offerActive: boolean; onEdit: () => void; onOffer: () => void }) {
   const horse = data.horseName;
   const advice = data.advice;
+  const answersLink = <Pressable accessibilityRole="button" onPress={onEdit} className="min-h-[44px] justify-center">
+    <Text className={HOME_NOTICE_LINK}>{canEdit ? 'Bekijk of wijzig je antwoorden →' : 'Bekijk je antwoorden →'}</Text>
+  </Pressable>;
   if (!advice) return <View className="gap-4">
     <View className="gap-2 rounded-[22px] bg-canvas-2 p-5">
       <Text className="font-semi text-[11px] uppercase tracking-[2px] text-ink-70">Ontvangen</Text>
       <Text className="font-bold text-[24px] leading-[30px] text-ink">Dank je wel! Je evaluatie is ontvangen</Text>
       <Text className="font-sans text-[15px] leading-[23px] text-ink-70">We bekijken je antwoorden zorgvuldig en brengen de gezondheid van {horse} opnieuw in kaart. Je persoonlijke advies staat hier binnenkort voor je klaar. Je ontvangt een melding zodra het er is.</Text>
+      {canEdit && <Text className={HOME_NOTICE_BODY}>Een eventuele vervolgkorting geldt tot en met {evaluationDate(data.discountUntil)}.</Text>}
     </View>
-    {!data.locked && <Pressable accessibilityRole="button" onPress={onEdit} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>Bekijk of wijzig je antwoorden →</Text></Pressable>}
+    {answersLink}
     <Button title="Terug naar home" onPress={() => router.replace('/(tabs)/(pager)/home')} />
   </View>;
   if (advice.outcome === 'follow_up') return <View className="gap-4">
@@ -246,7 +269,8 @@ function Result({ data, onEdit, onOffer }: { data: Data; onEdit: () => void; onO
     </View>}
     <Text className="font-sans text-[15px] leading-[23px] text-ink-70">Met een vervolgtraject bouwen we voort op de afgelopen maanden, met aandacht voor wat {horse} op dit moment nodig heeft om zich verder te ontwikkelen en zo comfortabel en vitaal mogelijk te functioneren.</Text>
     <Text className="font-bold text-[15px] leading-[23px] text-ink">Samen zetten we de volgende stap in de gezondheid van {horse}.</Text>
-    {data.offer ? <Button title="Bekijk het vervolgtraject →" variant="deep" onPress={onOffer} /> : <Button title="Terug naar home" onPress={() => router.replace('/(tabs)/(pager)/home')} />}
+    {offerActive ? <Button title="Bekijk het vervolgtraject →" variant="deep" onPress={onOffer} /> : <Button title="Terug naar home" onPress={() => router.replace('/(tabs)/(pager)/home')} />}
+    {answersLink}
   </View>;
   return <View className="gap-4">
     <View className="gap-2 rounded-[22px] bg-[#E5F5EC] p-5">
@@ -261,5 +285,6 @@ function Result({ data, onEdit, onOffer }: { data: Data; onEdit: () => void; onO
     <Text className="font-sans text-[15px] leading-[23px] text-ink-70">Blijf goed observeren hoe {horse} zich voelt en functioneert. De behoeften van een paard kunnen gedurende het jaar veranderen, bijvoorbeeld door de seizoenen, veranderingen in het management of het ouder worden.</Text>
     <Text className="font-sans text-[15px] leading-[23px] text-ink-70">Merk je dat er opnieuw klachten ontstaan of heb je twijfels over zijn gezondheid? Dan kun je altijd opnieuw een EquiBoost traject aanvragen, dan gaan we verder waar we gebleven waren.</Text>
     <Button title="Bekijk de bibliotheek" variant="deep" onPress={() => router.replace('/(tabs)/(pager)/library')} />
+    {answersLink}
   </View>;
 }

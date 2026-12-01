@@ -31,12 +31,13 @@ class HealthEvaluationReminders
             return 0;
         }
         // Not in the middle of the night: from nine in the morning.
-        if ($now->setTimezone('Europe/Amsterdam')->hour < 9) {
+        $localNow = $now->setTimezone(ProtocolEvaluation::TIMEZONE);
+        if ($localNow->hour < 9) {
             return 0;
         }
-        $today = $now->setTimezone('Europe/Amsterdam')->startOfDay();
-        $end = CarbonImmutable::parse($timing['endsOn'], 'Europe/Amsterdam');
-        $open = $end->subDays(14);
+        $today = $localNow->startOfDay();
+        $end = CarbonImmutable::parse($timing['endsOn'], ProtocolEvaluation::TIMEZONE);
+        $open = CarbonImmutable::parse($timing['opensOn'], ProtocolEvaluation::TIMEZONE);
         $day = (int) $open->diffInDays($today, false);
         $afterEnd = (int) $end->diffInDays($today, false);
         $kind = null;
@@ -56,9 +57,10 @@ class HealthEvaluationReminders
         }
         $price = (int) (PlusPage::current()->protocol_price_cents ?? 14700);
         $money = fn (int $cents) => '€'.number_format($cents / 100, 2, ',', '.');
-        $date = fn (CarbonImmutable $d) => $d->locale('nl')->translatedFormat('j F');
-        $mail = new HealthEvaluationMail($kind, $this->firstName($owner), $protocol->horse->name, $date($end), $date($open->addDays(7)),
-            $date($end->addDays(7)), $money((int) round($price * (100 - ProtocolEvaluation::FOLLOW_UP_DISCOUNT_PERCENT) / 100)), $money($price));
+        $date = fn (string $d) => CarbonImmutable::parse($d, ProtocolEvaluation::TIMEZONE)->locale('nl')->translatedFormat('j F');
+        $mail = new HealthEvaluationMail($kind, $this->firstName($owner), $protocol->horse->name, $date($timing['endsOn']),
+            $date($timing['submissionUntil']), $date($timing['discountUntil']),
+            $money((int) round($price * (100 - ProtocolEvaluation::FOLLOW_UP_DISCOUNT_PERCENT) / 100)), $money($price));
 
         $sent = $this->deliver($protocol, $kind, 'mail', function () use ($owner, $mail) {
             if (app(CustomerNotificationMail::class)->deliveryHold() !== null) {

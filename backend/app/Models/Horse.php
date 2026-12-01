@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Support\HealthEvaluationPhotos;
+use App\Support\LibrarySyncLock;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 
 #[Fillable([
     'owner_id',
@@ -26,16 +30,25 @@ class Horse extends Model
 {
     use HasUuids;
 
-    protected static function booted(): void
+    protected function performDeleteOnModel()
     {
-        // The horse's own protocols and intakes cascade with it. Copies on other horses (of test users) that use
-        // one of its intakes do not, and the database keeps an intake as long as a protocol uses it. Also for a
-        // delete that arrives through the app's sync.
-        // No return value: a value would stop the other listeners of this event.
-        static::deleting(function (Horse $horse): void {
-            Protocol::query()->where('horse_id', '!=', $horse->id)
-                ->whereIn('intake_booking_id', IntakeBooking::where('horse_id', $horse->id)->select('id'))->delete();
+        DB::transaction(function () {
+            LibrarySyncLock::acquire();
+            static::query()->lockForUpdate()->findOrFail($this->id);
+            $bookings = $this->intakeBookings()->lockForUpdate()->pluck('id');
+            $paths = HealthEvaluationPhotos::pathsForDeletion($this->protocolsForDeletion());
+            // Copies on other horses do not cascade with this horse, but depend on its intakes.
+            Protocol::query()->where('horse_id', '!=', $this->id)->whereIn('intake_booking_id', $bookings)->delete();
+            parent::performDeleteOnModel();
+            HealthEvaluationPhotos::deleteAfterCommit($paths);
         });
+    }
+
+    /** Includes copies on other horses that use this horse's intake. */
+    public function protocolsForDeletion(): Builder
+    {
+        return Protocol::query()->where('horse_id', $this->id)
+            ->orWhereIn('intake_booking_id', $this->intakeBookings()->select('id'));
     }
 
     protected function casts(): array

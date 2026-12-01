@@ -6,16 +6,16 @@ Bestaande basis: `backend/docs/protocol-evaluations.md`.
 ## Besluiten
 
 - De evaluatie heet voor de klant **gezondheidsevaluatie** en is in het belang van het eigen paard, geen review voor de therapeut.
-- Opent 14 dagen voor de einddatum (dag 0), in te vullen vóór dag 7.
+- Opent 14 dagen vóór de geplande einddatum (dag 0). Invullen kan tot en met 7 dagen na die einddatum. Eindigt het traject op 2 december, dan kan de eigenaar invullen van 18 november tot en met 9 december, op Amsterdamse tijd.
 - Vragen met schaal/keuze plus voor/na-vragen per klacht uit de intake (en t.o.v. de vorige evaluatie), gestructureerd opgeslagen voor latere AI-vergelijking. Vragenlijst wordt nog samen vormgegeven.
 - Automatisch advies: **"Paard is stabiel"** of **"Vervolgtraject aanbevolen"**. Systeem slaat berekend en definitief advies op.
 - Testfase: admin-schakelaar "Advies automatisch tonen" staat uit; therapeut bevestigt/past aan, pas daarna ziet de eigenaar het advies en starten de kortingsmails.
-- Verlengen kan alleen na een ingediende evaluatie, met 20% korting tot en met 7 dagen na de einddatum.
+- Bij een zichtbaar vervolgadvies geldt 20% korting tot en met dezelfde laatste dag als voor het inzenden. Voor een traject dat op 2 december eindigt, vervalt de korting op 10 december om 00.00 uur in Amsterdam.
 - Na betaling: vervolgaanvraag, binnen 5 werkdagen gepubliceerd. Voeding en Zorg (incl. beweging) worden overgenomen en kunnen worden aangevuld; Analyse wordt opnieuw ingevuld.
 - Vanaf publicatie gedraagt het vervolg zich precies als een eerste EquiBoost-traject (startknop, bestellijst, meldingen, kaarten, bestaande publicatiemail). De cyclus herhaalt zich per traject.
 - Eerdere trajecten: korte fasesamenvatting onder Account.
 - Na de kortingsweek: weer de gewone EquiBoost-kaart.
-- Geen evaluatie na dag 7: geen mails meer, kaart op Home blijft, admin-label "Evaluatie ontbreekt".
+- Na de inzenddeadline krijgen ontbrekende evaluaties het adminlabel "Evaluatie ontbreekt" en verdwijnt hun kaart op Home. Een ingediende evaluatie blijft leesbaar.
 - Pop-up bij eerste keer openen van de app zolang de evaluatie openstaat; wegklikbaar, kaart op Home blijft.
 - Betalen: alleen voorbereiden (aanvraagrecord met vaste kortingsprijs en aansluitpunt "betaling bevestigd"); geen eigen betaalsysteem. Verlengknop achter schakelaar; admin-knop "Markeer als betaald (test)".
 - Bij advies "Paard is stabiel": geen kortingsmails.
@@ -37,7 +37,7 @@ Om te bepalen wat [paard] vanaf nu nodig heeft, staat er een persoonlijke gezond
 
 Aan de hand van jouw antwoorden brengen we de huidige gezondheidssituatie van [paard] opnieuw in kaart. Zo krijg je inzicht in waar jullie nu staan en of verdere ondersteuning wenselijk is.
 
-Vul de evaluatie uiterlijk [dag 7] in, zodat je weet hoe je na dit traject het beste verder kunt.
+Vul de evaluatie uiterlijk [laatste inzenddag] in, zodat je weet hoe je na dit traject het beste verder kunt.
 
 Je vindt de evaluatie op het startscherm van de app.
 
@@ -56,7 +56,7 @@ De afgelopen drie maanden heb je gewerkt aan de gezondheid van [paard]. Nu is he
 
 Met de gezondheidsevaluatie brengen we in kaart hoe het nu met [paard] gaat, welke klachten zijn verbeterd, waar nog aandacht nodig is en hoe je de behaalde vooruitgang kunt vasthouden.
 
-Vul de evaluatie uiterlijk [dag 7] in, zodat je straks met een gerust gevoel én een duidelijk advies verder kunt.
+Vul de evaluatie uiterlijk [laatste inzenddag] in, zodat je straks met een gerust gevoel én een duidelijk advies verder kunt.
 
 Je vindt de evaluatie op het startscherm van de app. Het invullen kost je ongeveer 10 minuten.
 
@@ -65,34 +65,34 @@ Groetjes,
 Shelley
 EquiApp
 
-### Dag 6 — Onderwerp: Belangrijk: morgen sluit de gezondheidsevaluatie van [paard]
+### Dag 6 — Onderwerp: Heb je de gezondheidsevaluatie van [paard] al ingevuld?
 
 Hey [naam],
 
-Morgen is de laatste dag om de gezondheidsevaluatie van [paard] in te vullen.
+De gezondheidsevaluatie van [paard] staat nog voor je klaar.
 
 Het is belangrijk om te beoordelen of de gezondheid van [paard] voldoende stabiel is of dat verdere ondersteuning nodig is. Zonder deze evaluatie kunnen we je niet adviseren over hoe je het beste verder kunt na EquiBoost.
 
-Zorg er daarom voor dat je de evaluatie uiterlijk morgen invult. Je vindt deze op het startscherm van de app.
+Vul de evaluatie uiterlijk [laatste inzenddag] in. Je vindt deze op het startscherm van de app.
 
 Groetjes,
 
 Shelley
 EquiApp
 
-### Dag 7 — Onderwerp: Vandaag sluit de gezondheidsevaluatie van [paard]
+### Dag 7 — Onderwerp: Je gezondheidsevaluatie voor [paard] staat klaar
 
 Hey [naam],
 
-Even een belangrijke reminder: vandaag is de laatste dag om de gezondheidsevaluatie van [paard] in te vullen!
+Heb je al tijd gehad om de gezondheidsevaluatie van [paard] in te vullen?
 
 Na drie maanden EquiBoost wil je natuurlijk weten hoe je de gezondheid van [paard] het beste kunt blijven ondersteunen. Wat kun je afbouwen, waarmee kun je het beste doorgaan en is er misschien nog aanvullende ondersteuning nodig?
 
 Op basis van de gezondheidsevaluatie ontvang je een persoonlijk advies over hoe je na de laatste fase van dit herstelplan het beste verder kunt.
 
-Mocht [paard] baat hebben bij verdere ondersteuning, dan kun je het herstelproces zonder onderbreking voortzetten. Als deelnemer aan EquiBoost ontvang je 20% korting op een aansluitend vervolgtraject.
+Als uit je evaluatie een vervolgadvies komt, krijg je tot en met [laatste kortingsdag] 20% korting op een aansluitend EquiBoost-traject.
 
-Vergeet dus niet om vandaag nog de evaluatie in te vullen! Je vindt deze op het startscherm van de app.
+Vul je evaluatie uiterlijk [laatste inzenddag] in. Je vindt deze op het startscherm van de app.
 
 Groetjes,
 
@@ -270,13 +270,13 @@ Uitgevoerd op staging (2026-11-28, via admin):
 ## Besluiten mockups vervolg (2026-11-28)
 
 - Automatisch advies staat standaard aan (eigenaar ziet het direct; schakelaar in de admin om terug te gaan naar eerst controleren).
-- Mails: "Vul de evaluatie uiterlijk [dag 7] in" — de datum wordt per traject berekend.
+- Mails en pushberichten noemen de laatste inzenddag per traject. De herinneringen op dagen 5, 6 en 7 na opening vallen vóór die deadline.
 - Foto's: alleen uploadvakken (links/rechts/voor/achter verplicht, klacht optioneel); geen intakefoto's ernaast.
 - Vervolgaanbod: opbouw zoals mockup; teksten aanpasbaar in de admin. Alleen zichtbaar binnen de kortingstermijn; daarna verdwijnt de pagina en koopt de eigenaar EquiBoost zoals een basic member.
 - Pop-up: elke keer dat de app opent zolang de evaluatie niet is verstuurd; wegklikbaar, kaart op Home blijft.
 - Eerdere trajecten: onder Account, per paard (paardkeuze bovenaan, standaard het geselecteerde paard).
 - Vervolgaanbod in EquiApp-stijl (Source Sans 3, donkergroene kop, witte kaarten, mintgroene knop); geen gouden kortingsbadge/knop. Knoptekst: "Verleng EquiBoost voor [paard]" (aanpasbaar in de admin).
-- Evaluatie sluit 7 dagen na de laatste dag als hij niet is verstuurd; daarna geen pop-up/kaart, wel weer de gewone EquiBoost-kaart; admin-label "Evaluatie ontbreekt".
+- Inzenden en de vervolgkorting sluiten tegelijk, na de zevende kalenderdag na de laatste geplande trajectdag. Daarna verdwijnt een oningediende evaluatie uit Home en krijgt ze het adminlabel "Evaluatie ontbreekt".
 - Eerdere trajecten: links "Bekijk gezondheidsevaluatie" en "Bekijk adviezen van toen" (alleen lezen).
 - "Wat je krijgt" (standaardtekst, aanpasbaar in de admin):
   - Gericht verder werken aan de klachten die [paard] nog in de weg staan.

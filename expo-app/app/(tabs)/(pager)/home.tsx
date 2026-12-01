@@ -26,7 +26,7 @@ import { OfflineStrip } from "@/components/ui/OfflineStrip";
 import { ShelbyChatButton } from "@/components/shelby/ShelbyChatButton";
 import { Button, PRIMARY_INK } from "@/components/ui/Button";
 import { PLAIN_CARD, HOME_NOTICE_LABEL, HOME_NOTICE_BODY, HOME_NOTICE_LINK } from "@/components/ui/styles";
-import { horsePossessive } from '@/lib/protocol-evaluation';
+import { evaluationDate, horsePossessive } from '@/lib/protocol-evaluation';
 import { EvaluationPopup } from '@/components/evaluation/EvaluationPopup';
 import { shortDate } from '@/lib/protocol-calendar';
 
@@ -217,14 +217,16 @@ function EvaluationNotice({ id, horseId, horseName, evaluation }: Pick<HorseProt
   const ended = !!evaluation.completed || remaining < 0;
   const when = ended ? 'Inmiddels is' : remaining === 14 ? 'Over twee weken loopt' : remaining > 0 ? `Over ${remaining} ${remaining === 1 ? 'dag' : 'dagen'} loopt` : 'Vandaag loopt';
   const submitted = !!evaluation.submitted;
-  return <Pressable accessibilityRole="button" accessibilityLabel={submitted ? `Bekijk of wijzig de gezondheidsevaluatie van ${horseName || 'je paard'}` : `Evalueer de gezondheid van ${horseName || 'je paard'}`}
+  const deadline = evaluation.submissionUntil ?? evaluation.discountUntil;
+  return <Pressable accessibilityRole="button" accessibilityLabel={submitted ? `Bekijk de gezondheidsevaluatie van ${horseName || 'je paard'}` : `Evalueer de gezondheid van ${horseName || 'je paard'}`}
     onPress={() => { selectHorse(horseId); router.push({ pathname: '/protocol-evaluation' as any, params: { protocolId: id } }); }}
     className={`mb-4 ${PLAIN_CARD}`}>
     <Text className={HOME_NOTICE_LABEL}>{possessive} EquiBoost traject</Text>
     <Text className="mt-3 font-bold text-[20px] leading-[26px] text-ink">{submitted ? 'Je gezondheidsevaluatie is verstuurd' : `${possessive} huidige EquiBoost traject is ${ended ? 'afgerond' : 'bijna afgerond'}!`}</Text>
     <Text className={`mt-3 ${HOME_NOTICE_BODY}`}>{submitted
-      ? `Je therapeut kan je antwoorden over ${horseName || 'je paard'} bekijken. Je kunt ze nog aanvullen en opnieuw versturen.`
+      ? `Je therapeut kan je antwoorden over ${horseName || 'je paard'} bekijken.`
       : `${when} ${possessive} huidige herstelplan ${ended ? 'afgelopen' : 'af'}. Dit is hét moment om te evalueren hoe het nu met ${horseName || 'je paard'} gaat en welke vervolgstappen passend zijn.`}</Text>
-    <Text className={`mt-4 ${HOME_NOTICE_LINK}`}>{submitted ? 'Bekijk of wijzig je gezondheidsevaluatie →' : `Evalueer ${possessive} gezondheid →`}</Text>
+    {!submitted && !!deadline && <Text className={HOME_NOTICE_BODY}>Invullen kan tot en met {evaluationDate(deadline)}.</Text>}
+    <Text className={`mt-4 ${HOME_NOTICE_LINK}`}>{submitted ? 'Bekijk je gezondheidsevaluatie →' : `Evalueer ${possessive} gezondheid →`}</Text>
   </Pressable>;
 }

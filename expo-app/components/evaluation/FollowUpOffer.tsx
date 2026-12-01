@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { Button } from '@/components/ui/Button';
-import { evaluationDate, evaluationMoney } from '@/lib/protocol-evaluation';
+import { evaluationDate, evaluationMoney, followUpCountdown } from '@/lib/protocol-evaluation';
+import { useEvaluationClock } from '@/hooks/useEvaluationClock';
 import { PLAIN_CARD } from '@/components/ui/styles';
 
 export type OfferContent = {
@@ -14,13 +15,6 @@ export type Offer = { content: OfferContent; achieved: string[]; work: string[] 
 
 /** Fills in [paard] and [korting]. */
 export const offerText = (text: string, horse: string, percent: number) => text.split('[paard]').join(horse).split('[korting]').join(String(percent));
-
-/** Days, hours and minutes left until the end of the last discount day (Amsterdam). */
-export function countdown(until: string, now = new Date()) {
-  const end = new Date(`${until}T23:59:59+01:00`);
-  const minutes = Math.max(0, Math.floor((end.getTime() - now.getTime()) / 60000));
-  return { days: Math.floor(minutes / 1440), hours: Math.floor((minutes % 1440) / 60), minutes: minutes % 60 };
-}
 
 function Faq({ question, answer }: { question: string; answer: string }) {
   const [open, setOpen] = useState(false);
@@ -42,14 +36,14 @@ function Bullets({ items, color }: { items: string[]; color: string }) {
   </View>;
 }
 
-export function FollowUpOffer({ offer, horse, percent, basePriceCents, priceCents, discountUntil }: {
-  offer: Offer; horse: string; percent: number; basePriceCents: number; priceCents: number; discountUntil: string;
+export function FollowUpOffer({ offer, horse, percent, basePriceCents, priceCents, discountUntil, discountExpiresAt }: {
+  offer: Offer; horse: string; percent: number; basePriceCents: number; priceCents: number; discountUntil: string; discountExpiresAt?: string;
 }) {
   const t = (text: string) => offerText(text, horse, percent);
   const c = offer.content;
-  const [left, setLeft] = useState(() => countdown(discountUntil));
+  const now = useEvaluationClock(discountExpiresAt, true);
+  const left = followUpCountdown(discountExpiresAt, now);
   const [pressed, setPressed] = useState(false);
-  useEffect(() => { const timer = setInterval(() => setLeft(countdown(discountUntil)), 30000); return () => clearInterval(timer); }, [discountUntil]);
   return <View className="gap-4">
     <View className="gap-2.5 rounded-[22px] bg-teal-800 p-5">
       <Text className="font-semi text-[12px] uppercase tracking-[1.4px] text-mint-200">{t(c.heroEyebrow)}</Text>
@@ -70,7 +64,7 @@ export function FollowUpOffer({ offer, horse, percent, basePriceCents, priceCent
         <Text className="font-bold text-[15px] text-mint-600">✓</Text><Text className="flex-1 font-sans text-[15px] leading-[22px] text-ink">{t(item)}</Text>
       </View>)}</View>
     </View>
-    <View className={PLAIN_CARD}>
+    {!left.expired && <View className={PLAIN_CARD}>
       <View accessibilityLabel={`${percent}% korting`} className="absolute right-4 top-4 h-[92px] w-[92px] items-center justify-center rounded-full bg-mint-500" style={{ transform: [{ rotate: '10deg' }] }}>
         <Text className="font-bold text-[30px] leading-[32px] text-teal-900">{percent}%</Text>
         <Text className="font-semi text-[14px] text-teal-900">korting</Text>
@@ -85,7 +79,7 @@ export function FollowUpOffer({ offer, horse, percent, basePriceCents, priceCent
         {([[left.days, 'dagen'], [left.hours, 'uur'], [left.minutes, 'min']] as const).map(([value, label]) =>
           <View key={label} className="flex-1 items-center rounded-[14px] bg-canvas py-2"><Text className="font-bold text-[20px] text-teal-700">{value}</Text><Text className="text-[12px] text-ink-70">{label}</Text></View>)}
       </View>
-    </View>
+    </View>}
     <View className={PLAIN_CARD}>
       <Text className="font-bold text-[17px] text-ink">{t(c.stepsTitle)}</Text>
       <View className="mt-3 gap-3.5">{c.steps.map((step, i) => <View key={step.title} className="flex-row gap-3">
@@ -97,8 +91,12 @@ export function FollowUpOffer({ offer, horse, percent, basePriceCents, priceCent
       <Text className="mb-1 font-bold text-[17px] text-ink">{t(c.faqTitle)}</Text>
       {c.faqs.map(faq => <Faq key={faq.question} question={t(faq.question)} answer={t(faq.answer)} />)}
     </View>
-    <Button title={t(c.button)} onPress={() => setPressed(true)} />
-    {pressed && <View accessibilityRole="alert" className="rounded-[14px] bg-mint-50 p-4"><Text className="font-sans text-[14px] leading-[21px] text-ink">{t(c.unavailable)}</Text></View>}
-    <Text className="text-center font-sans text-[13px] text-ink-70">{evaluationMoney(priceCents)} in plaats van {evaluationMoney(basePriceCents)} · aanbod geldig t/m {evaluationDate(discountUntil)}</Text>
+    <Button title={t(c.button)} disabled={left.expired} onPress={() => {
+      if (!followUpCountdown(discountExpiresAt).expired) setPressed(true);
+    }} />
+    {pressed && !left.expired && <View accessibilityRole="alert" className="rounded-[14px] bg-mint-50 p-4"><Text className="font-sans text-[14px] leading-[21px] text-ink">{t(c.unavailable)}</Text></View>}
+    <Text accessibilityLiveRegion="polite" className="text-center font-sans text-[13px] text-ink-70">{left.expired
+      ? 'De kortingsperiode is afgelopen.'
+      : `${evaluationMoney(priceCents)} in plaats van ${evaluationMoney(basePriceCents)} · aanbod geldig t/m ${evaluationDate(discountUntil)}`}</Text>
   </View>;
 }

@@ -121,9 +121,9 @@ test('a sent evaluation is offered for review, not asked for again', () => {
   app.summaries.Moos = { evaluation: { available: true, daysRemaining: -40, submitted: true } };
   const tree = app.render();
   assert.ok(!tree.some(n => n?.props?.accessibilityLabel === 'Evalueer de gezondheid van Moos'));
-  const sent = tree.find(n => n?.props?.accessibilityLabel === 'Bekijk of wijzig de gezondheidsevaluatie van Moos');
+  const sent = tree.find(n => n?.props?.accessibilityLabel === 'Bekijk de gezondheidsevaluatie van Moos');
   assert.ok(text(sent).includes('Je gezondheidsevaluatie is verstuurd'));
-  assert.ok(text(sent).includes('Bekijk of wijzig je gezondheidsevaluatie →'));
+  assert.ok(text(sent).includes('Bekijk je gezondheidsevaluatie →'));
   assert.ok(!text(sent).includes('hét moment'));
   sent.props.onPress();
   assert.equal(app.routes.at(-1).pathname, '/protocol-evaluation');
