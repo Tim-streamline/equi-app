@@ -56,9 +56,11 @@ class ProtocolEvaluationController extends Controller
         abort_unless($protocol->horse_id === $horse->id, 404);
         $data = $request->validate(['outcome' => ['required', 'in:stable,follow_up']]);
         DB::transaction(function () use ($protocol, $data, $request) {
+            Protocol::whereKey($protocol->id)->lockForUpdate()->firstOrFail();
             $record = DB::table('protocol_evaluations')->where('protocol_id', $protocol->id)->lockForUpdate()->first();
             abort_unless($record?->submitted_at && (int) ($record->schema_version ?? 1) === \App\Support\HealthEvaluationForm::VERSION, 404);
             DB::table('protocol_evaluations')->where('protocol_id', $protocol->id)->update(['advice_final' => $data['outcome'],
+                'advice_published_at' => $record->advice_published_at ?? now(),
                 'advice_confirmed_at' => now(), 'advice_confirmed_by' => $request->user('admin')?->id, 'updated_at' => $record->updated_at]);
             AuditLogger::log('updated', $protocol, ['advice' => $record->advice_final], ['advice' => $data['outcome']], label: 'Evaluatieadvies '.$protocol->title);
         });

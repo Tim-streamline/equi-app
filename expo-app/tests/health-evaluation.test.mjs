@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 import { missing, shownAnswers, toggleMulti, visible, visibleSteps } from '../lib/health-evaluation.ts';
+import * as health from '../lib/health-evaluation.ts';
 import * as evaluation from '../lib/protocol-evaluation.ts';
 
 const { followUpCountdown } = evaluation;
@@ -137,4 +138,100 @@ test('the open offer disables renewal and clears the discounted price when its c
   assert.equal(after.find(node => node?.type === 'Button').props.disabled, true);
   assert.ok(!after.some(node => node?.props?.accessibilityLabel === '20% korting'));
   assert.ok(after.includes('De kortingsperiode is afgelopen.'));
+});
+
+test('a delayed draft save blocks every answer control and final submission requires confirmation', async () => {
+  const slots = [];
+  let cursor = 0, finishSave;
+  const requests = [];
+  const jsx = (type, props) => ({ type, props });
+  const modules = {
+    react: {
+      useEffect() {},
+      useRef(value) { const i = cursor++; return slots[i] ??= { current: value }; },
+      useState(value) {
+        const i = cursor++;
+        if (!(i in slots)) slots[i] = typeof value === 'function' ? value() : value;
+        return [slots[i], next => { slots[i] = typeof next === 'function' ? next(slots[i]) : next; }];
+      },
+    },
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable' },
+    '@react-navigation/native': { usePreventRemove() {} },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    'expo-router': { router: {} },
+    '@/components/ui/KeyboardForm': { KeyboardScrollView: 'Scroll', KeyboardTextInput: 'Input', KeyboardViewport: 'Viewport' },
+    '@/components/ui/SubHeader': { SubHeader: 'Header' },
+    '@/components/ui/Button': { Button: 'Button' },
+    '@/components/ui/Sheet': { Sheet: 'Sheet' },
+    '@/hooks/useHorseDashboard': { dashboardRequest(_url, body) {
+      requests.push(body);
+      return new Promise(resolve => { finishSave = resolve; });
+    } },
+    '@/lib/account-session': { accountSession: { revision: 0 } },
+    '@/lib/refresh-safety': {},
+    '@/lib/protocol-evaluation': evaluation,
+    '@/hooks/useEvaluationClock': { useEvaluationClock: () => 0 },
+    '@/lib/health-evaluation': health,
+    '@/components/evaluation/EvaluationPhotos': { EvaluationPhotos: 'Photos' },
+    '@/components/evaluation/FollowUpOffer': {},
+    '@/components/ui/styles': {},
+  };
+  function load(name) {
+    const source = readFileSync(new URL(`../components/evaluation/${name}.tsx`, import.meta.url), 'utf8');
+    const code = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
+    const exports = {};
+    new Function('require', 'exports', code)(module => { assert.ok(module in modules, module); return modules[module]; }, exports);
+    return exports;
+  }
+  modules['@/components/evaluation/EvaluationSubmitConfirmation'] = load('EvaluationSubmitConfirmation');
+  const { HealthEvaluation } = load('HealthEvaluation');
+  const initial = {
+    horseName: 'Moos', discountUntil: '2026-12-09', answers: { multi: ['Other'] }, photos: [],
+    form: { complaints: [], steps: [{ id: 'intro', kind: 'intro' }, { id: 'general', title: 'General', questions: [
+      { id: 'text', type: 'text', label: 'Text', optional: true },
+      { id: 'choice', type: 'choice', label: 'Choice', options: ['A', 'B'], optional: true },
+      { id: 'multi', type: 'multi', label: 'Multi', details: true, options: ['Other'], optional: true },
+      { id: 'scale', type: 'scale', label: 'Scale', optional: true },
+      { id: 'matrix', type: 'matrix', label: 'Matrix', rows: [{ id: 'row', label: 'Row' }], options: ['Yes'], optional: true },
+      { id: 'photos', type: 'photos', label: 'Photos', optional: true },
+    ] }, { id: 'end', kind: 'done' }] },
+  };
+  const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node?.props ?
+    typeof node.type === 'function' ? flatten(node.type(node.props)) : [node, ...flatten(node.props.children)] : [];
+  const render = () => { cursor = 0; return flatten(HealthEvaluation({ initial, protocolId: 'p' })); };
+  const button = title => render().find(node => node.props.title === title).props;
+  const sheet = () => render().find(node => node.type === 'Sheet').props;
+  button('Start de evaluatie').onPress();
+  const editing = render();
+  const text = editing.find(node => node.type === 'Input' && node.props.accessibilityLabel === 'Text');
+  text.props.onChangeText('Bewaard');
+  render().find(node => node.type === 'Input' && node.props.accessibilityLabel === 'Toelichting Other').props.onChangeText('Details');
+  button('Concept opslaan en later verdergaan').onPress();
+  text.props.onChangeText('Te late invoer');
+  const saving = render();
+  assert.equal(saving.filter(node => node.type === 'Input' && !node.props.editable).length, 2);
+  assert.equal(saving.filter(node => node.type === 'Pressable' && node.props.disabled).length, 15);
+  assert.equal(saving.find(node => node.type === 'Photos').props.disabled, true);
+  assert.equal(saving.find(node => node.type === 'Input' && node.props.accessibilityLabel === 'Text').props.value, 'Bewaard');
+  assert.equal(requests[0].submit, false);
+  finishSave({ ...initial, answers: requests[0].answers });
+  await Promise.resolve();
+
+  button('Verstuur mijn gezondheidsevaluatie').onPress();
+  assert.equal(sheet().open, true);
+  assert.ok(render().some(node => node.props.children === 'Je evaluatie wordt verzonden en kan niet meer worden aangepast.'));
+  assert.equal(requests.length, 1);
+  button('Annuleren').onPress();
+  assert.equal(sheet().open, false);
+  assert.equal(requests.length, 1);
+  button('Verstuur mijn gezondheidsevaluatie').onPress();
+  button('Verzenden').onPress();
+  assert.equal(requests[1].submit, true);
+  finishSave({ ...initial, answers: requests[1].answers, submittedAt: '2026-11-18', locked: true });
+  await Promise.resolve();
+
+  render().find(node => node.type === 'Pressable').props.onPress();
+  assert.ok(render().filter(node => node.type === 'Input').every(node => !node.props.editable));
+  assert.ok(render().some(node => node.props.title === 'Terug naar je evaluatie'));
 });

@@ -32,6 +32,7 @@ class ProtocolEvaluationController extends Controller
         $timing = $service->timingFor($protocol, CarbonImmutable::now(), $record);
         abort_if($timing['closed'], 410, 'De inzendtermijn voor deze evaluatie is verstreken.');
         abort_unless($timing['acceptingAnswers'], 422, 'De evaluatie staat niet open.');
+        abort_if($record?->submitted_at, 423, 'Je evaluatie is verstuurd en kan niet meer worden aangepast.');
     }
 
     public function save(Request $request, Protocol $protocol, ProtocolEvaluation $service)
@@ -61,12 +62,11 @@ class ProtocolEvaluationController extends Controller
             abort_unless(hash_equals($service->questionVersion($questions), $data['question_version']), 409, 'De evaluatievragen zijn aangepast. Heropen het formulier.');
             $revision = (int) ($old->revision ?? 0);
             abort_if(isset($data['revision']) && (int) $data['revision'] !== $revision, 412, 'Deze evaluatie is intussen op een ander apparaat opgeslagen.');
-            abort_if($old?->submitted_at && ! $data['submit'], 422, 'Verstuur wijzigingen opnieuw om je ingestuurde evaluatie bij te werken.');
             DB::table('protocol_evaluations')->updateOrInsert(['protocol_id' => $protocol->id], [
                 // timingFor() above refuses another owner's evaluation, so this never changes the author.
                 'user_id' => $old?->user_id ?? $request->attributes->get('powersync_user_id'), 'answers' => json_encode((object) $data['answers']),
                 'questions' => json_encode($questions), 'revision' => $revision + 1,
-                'submitted_at' => $old?->submitted_at ?? ($data['submit'] ? now() : null),
+                'submitted_at' => $data['submit'] ? now() : null,
                 'created_at' => $old?->created_at ?? now(), 'updated_at' => now(),
             ]);
             return $service->payload($protocol, CarbonImmutable::now());
@@ -89,15 +89,15 @@ class ProtocolEvaluationController extends Controller
             abort_unless(hash_equals($service->questionVersion($definition), $data['question_version']), 409, 'De evaluatievragen zijn aangepast. Heropen het formulier.');
             $revision = (int) ($old->revision ?? 0);
             abort_if(isset($data['revision']) && (int) $data['revision'] !== $revision, 412, 'Deze evaluatie is intussen op een ander apparaat opgeslagen.');
-            abort_if($old?->submitted_at && ! $data['submit'], 422, 'Verstuur wijzigingen opnieuw om je ingestuurde evaluatie bij te werken.');
-            // Once the owner has seen the advice, the answers it is based on stay as they were.
-            abort_if($service->adviceVisible($old), 423, 'Je gezondheidsevaluatie is al beoordeeld en kan niet meer worden gewijzigd.');
             $answers = $form->clean($definition, $data['answers'], (bool) $data['submit'], array_column($service->photos($protocol), 'slot'));
-            $advice = $data['submit'] ? $form->advice($definition, $answers, (int) app(HealthEvaluationSettings::class)->get()->severity_threshold) : null;
+            $submittedAt = $data['submit'] ? now() : null;
+            $settings = $submittedAt ? app(HealthEvaluationSettings::class)->get(lock: true) : null;
+            $advice = $settings ? $form->advice($definition, $answers, (int) $settings->severity_threshold) : null;
             DB::table('protocol_evaluations')->updateOrInsert(['protocol_id' => $protocol->id], [
                 'user_id' => $old?->user_id ?? $request->attributes->get('powersync_user_id'), 'answers' => json_encode((object) $answers, JSON_UNESCAPED_UNICODE),
                 'questions' => json_encode($definition, JSON_UNESCAPED_UNICODE), 'schema_version' => HealthEvaluationForm::VERSION, 'revision' => $revision + 1,
-                'submitted_at' => $old?->submitted_at ?? ($data['submit'] ? now() : null),
+                'submitted_at' => $submittedAt,
+                'advice_published_at' => $settings?->auto_advice ? $submittedAt : null,
                 'advice_computed' => $advice['outcome'] ?? null,
                 // reasons: why the rules advise a follow-up (admin); points: two or three of them for the owner.
                 'advice_reasons' => $advice ? json_encode(['reasons' => $advice['reasons'], 'improvements' => $advice['improvements'],

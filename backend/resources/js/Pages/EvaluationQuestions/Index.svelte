@@ -28,7 +28,7 @@
         <h2 class="font-semibold">Advies</h2>
         <label class="flex items-start gap-3 text-sm">
             <input type="checkbox" class="mt-1" bind:checked={$settingsForm.auto_advice}/>
-            <span><strong>Advies automatisch tonen</strong><br><span class="text-muted-foreground">Aan: de eigenaar ziet het advies direct na het versturen. Uit: de eigenaar ziet het advies pas nadat je het bij het paard hebt bevestigd.</span></span>
+            <span><strong>Advies automatisch tonen</strong><br><span class="text-muted-foreground">Deze instelling is voor de testfase. Schakel dit uit om nieuwe adviezen eerst zelf te bevestigen. Adviezen die al zichtbaar zijn, blijven zichtbaar.</span></span>
         </label>
         <Field label="Vervolgtraject aanbevolen vanaf ernst (0–10)" error={$settingsForm.errors.severity_threshold} hint="Scoort een klacht nu dit cijfer of hoger, dan wordt een vervolgtraject aanbevolen. Lager telt als stabiel.">
             <Input type="number" min="1" max="10" bind:value={$settingsForm.severity_threshold}/>

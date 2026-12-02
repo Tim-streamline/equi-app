@@ -169,14 +169,19 @@ class ProtocolEvaluationTest extends TestCase
         $protocol = $this->plan();
         $this->owner($protocol->horse->owner_id);
         $this->submit($protocol, ['main_present' => 'Ja', 'main_freq' => 'Dagelijks', 'main_severity' => 6, 'main_impact' => 'Enigszins', 'main_vs_start' => 'Enigszins verminderd'])->assertOk()
-            ->assertJsonPath('advice', null)->assertJsonPath('locked', false);
+            ->assertJsonPath('advice', null)->assertJsonPath('locked', true);
+        $this->submit($protocol)->assertStatus(423);
+        $before = DB::table('protocol_evaluation_photos')->where('protocol_id', $protocol->id)->where('slot', 'links')->first();
+        $this->post($this->url($protocol).'/photos', ['slot' => 'links', 'file' => UploadedFile::fake()->image('replacement.jpg', 800, 600)],
+            ['Accept' => 'application/json'])->assertStatus(423);
+        $this->assertDatabaseHas('protocol_evaluation_photos', ['id' => $before->id, 'path' => $before->path]);
+        Storage::disk('local')->assertExists($before->path);
         $this->admin();
         $this->get('/admin/horses/'.$protocol->horse_id)->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
             ->component('Horses/Show')->where('evaluations.0.advice.computed', 'follow_up')->where('evaluations.0.advice.visible', false));
         $this->post('/admin/horses/'.$protocol->horse_id.'/evaluations/'.$protocol->id.'/advice', ['outcome' => 'stable'])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('audit_logs', ['target_id' => $protocol->id, 'action' => 'updated']);
         $this->getJson($this->url($protocol))->assertOk()->assertJsonPath('advice.outcome', 'stable')->assertJsonPath('advice.reasons', [])->assertJsonPath('locked', true);
-        // Once seen, the answers behind the advice stay as they were.
         $this->submit($protocol)->assertStatus(423);
         $other = Horse::create(['owner_id' => $protocol->horse->owner_id, 'name' => 'Ander paard', 'status' => 'active']);
         $this->post('/admin/horses/'.$other->id.'/evaluations/'.$protocol->id.'/advice', ['outcome' => 'stable'])->assertNotFound();
@@ -190,6 +195,23 @@ class ProtocolEvaluationTest extends TestCase
             ->assertJsonPath('advice.outcome', 'follow_up')
             ->assertJsonPath('advice.reasons.0', 'Je beoordeelt de algemene gezondheid en het welzijn van Moos als sterk verslechterd ten opzichte van de start.')
             ->assertJsonPath('advice.improvements', fn ($text) => str_starts_with($text, 'Je zag verbetering in energie en vitaliteit, lichamelijk comfort'));
+
+        app(HealthEvaluationSettings::class)->update(['auto_advice' => false]);
+        $this->getJson($this->url($protocol))->assertOk()->assertJsonPath('advice.outcome', 'follow_up')->assertJsonPath('locked', true);
+        $this->submit($protocol)->assertStatus(423);
+    }
+
+    public function test_enabling_automatic_advice_releases_waiting_advice_permanently(): void
+    {
+        $settings = app(HealthEvaluationSettings::class);
+        $settings->update(['auto_advice' => false]);
+        $protocol = $this->plan();
+        $this->owner($protocol->horse->owner_id);
+        $this->submit($protocol)->assertOk()->assertJsonPath('advice', null)->assertJsonPath('locked', true);
+
+        $settings->update(['auto_advice' => true]);
+        $settings->update(['auto_advice' => false]);
+        $this->getJson($this->url($protocol))->assertOk()->assertJsonPath('advice.outcome', 'stable')->assertJsonPath('locked', true);
     }
 
     public function test_an_evaluation_started_with_the_open_questions_keeps_working(): void
@@ -200,8 +222,10 @@ class ProtocolEvaluationTest extends TestCase
         DB::table('protocol_evaluations')->insert(['protocol_id' => $protocol->id, 'user_id' => $protocol->horse->owner_id, 'schema_version' => 1,
             'answers' => json_encode([$key => 'Oud concept']), 'questions' => json_encode(ProtocolEvaluation::QUESTIONS), 'revision' => 1, 'created_at' => now(), 'updated_at' => now()]);
         $offer = $this->getJson($this->url($protocol))->assertOk()->assertJsonPath('schemaVersion', 1)->assertJsonPath('form', null)->assertJsonPath('answers.'.$key, 'Oud concept')->json();
-        $this->postJson($this->url($protocol), ['answers' => array_fill_keys(array_keys(ProtocolEvaluation::QUESTIONS), 'Antwoord'), 'submit' => true,
-            'revision' => 1, 'question_version' => $offer['questionVersion']])->assertOk();
+        $submission = ['answers' => array_fill_keys(array_keys(ProtocolEvaluation::QUESTIONS), 'Antwoord'), 'submit' => true,
+            'revision' => 1, 'question_version' => $offer['questionVersion']];
+        $this->postJson($this->url($protocol), $submission)->assertOk()->assertJsonPath('locked', true);
+        $this->postJson($this->url($protocol), $submission)->assertStatus(423);
         $this->admin();
         $pdf = $this->get('/admin/horses/'.$protocol->horse_id.'/evaluations/'.$protocol->id.'.pdf')->assertOk();
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
@@ -359,6 +383,7 @@ class ProtocolEvaluationTest extends TestCase
     public function test_discount_reminders_only_when_switched_on_and_after_a_visible_follow_up_advice(): void
     {
         Mail::fake();
+        app(HealthEvaluationSettings::class)->update(['auto_advice' => false]);
         $protocol = $this->plan();
         $this->owner($protocol->horse->owner_id);
         $this->submit($protocol, ['general' => 'Sterk verslechterd'])->assertOk();
@@ -366,7 +391,7 @@ class ProtocolEvaluationTest extends TestCase
         $day5 = CarbonImmutable::parse('2026-12-07 10:00', 'Europe/Amsterdam');
         $protocol->update(['status' => 'completed']);
         $this->assertSame(0, $reminders->send($protocol->fresh(), $day5), 'Switched off by default');
-        app(HealthEvaluationSettings::class)->update(['discount_mails' => true, 'auto_advice' => false]);
+        app(HealthEvaluationSettings::class)->update(['discount_mails' => true]);
         $this->assertSame(0, $reminders->send($protocol->fresh(), $day5), 'Not before the therapist confirmed the advice');
         DB::table('protocol_evaluations')->update(['advice_final' => 'follow_up', 'advice_confirmed_at' => now()]);
         $this->assertSame(1, $reminders->send($protocol->fresh(), $day5));
@@ -497,5 +522,38 @@ class ProtocolEvaluationTest extends TestCase
         $this->owner(User::factory()->create()->id);
         $this->getJson('/api/horses/'.$protocol->horse_id.'/trajectories')->assertNotFound();
         $this->getJson('/api/protocols/'.$protocol->id.'/advice')->assertNotFound();
+    }
+
+    public function test_trajectory_advice_and_phase_products_follow_the_owner_schedule_and_last_plan_day(): void
+    {
+        $protocol = $this->plan();
+        $template = \App\Models\ProtocolTemplate::create(['name' => 'Traject']);
+        foreach (['Opstart' => 1, 'Laatste fase' => 10] as $title => $week) {
+            $definition = $template->phases()->create(['name' => $title, 'order' => $week]);
+            $phase = $protocol->phases()->create(['protocol_template_phase_id' => $definition->id, 'title' => $title, 'state' => 'upcoming', 'order' => $week]);
+            $phase->weeks()->create(['number' => 1, 'protocol_week_number' => $week]);
+            $phase->supplements()->create(['name' => 'Product '.$title, 'dosage' => '20 g']);
+            $protocol->manualAdviezen()->create(['category' => 'beweging', 'title' => 'Advies '.$title, 'description' => 'Rustig opbouwen.',
+                'applies_to' => 'phases', 'sort_order' => $week])->phases()->attach($phase);
+        }
+        $this->owner($protocol->horse->owner_id);
+        $adviceUrl = '/api/protocols/'.$protocol->id.'/advice?timezone=Europe%2FAmsterdam';
+        $listUrl = '/api/horses/'.$protocol->horse_id.'/trajectories?timezone=Europe%2FAmsterdam';
+        $assertOpenPhase = function () use ($adviceUrl, $listUrl) {
+            $this->getJson($adviceUrl)->assertOk()->assertJsonCount(1, 'protocol.movement')
+                ->assertJsonPath('protocol.movement.0.title', 'Advies Opstart')->assertJsonMissingPath('protocol.orderItems');
+            $this->getJson($listUrl)->assertOk()->assertJsonPath('trajectories.0.phases.0.products', ['Product Opstart'])
+                ->assertJsonPath('trajectories.0.phases.1.products', []);
+        };
+        $assertOpenPhase();
+        $protocol->update(['status' => 'paused']);
+        $assertOpenPhase();
+        $protocol->update(['status' => 'completed']);
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 12:00', 'Europe/Amsterdam'));
+        $assertOpenPhase();
+
+        $protocol->forceFill(['completed_on' => '2026-11-26'])->save();
+        $this->getJson($adviceUrl)->assertOk()->assertJsonCount(2, 'protocol.movement');
+        $this->getJson($listUrl)->assertOk()->assertJsonPath('trajectories.0.phases.1.products', ['Product Laatste fase']);
     }
 }

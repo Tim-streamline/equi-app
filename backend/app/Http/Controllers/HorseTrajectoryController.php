@@ -6,6 +6,7 @@ use App\Models\Horse;
 use App\Models\Protocol;
 use App\Support\HorseDashboard;
 use App\Support\ProtocolEvaluation;
+use App\Support\ProtocolPhaseAvailability;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 
@@ -20,14 +21,16 @@ class HorseTrajectoryController extends Controller
     public function index(Request $request, Horse $horse, ProtocolEvaluation $evaluations)
     {
         $this->owned($request, $horse);
-        $now = CarbonImmutable::now();
+        $now = $this->ownerTime($request);
+        $availability = app(ProtocolPhaseAvailability::class);
         $current = $horse->protocols()->shownToOwner($now, true)->first();
         $plans = $horse->protocols()->whereIn('status', ['active', 'paused', 'completed'])->whereNotNull('published_at')->where('published_at', '<=', $now)
             ->with('phases.weeks', 'phases.supplements')->orderBy('published_at')->orderBy('id')->get();
-        $list = $plans->values()->map(function (Protocol $protocol, int $index) use ($evaluations, $now, $current) {
+        $list = $plans->values()->map(function (Protocol $protocol, int $index) use ($evaluations, $now, $current, $availability) {
             $record = $evaluations->record($protocol);
             $mine = $record && ! $evaluations->writtenByAnotherOwner($protocol, $record);
             $timing = $evaluations->timingFor($protocol, $now, $mine ? $record : null);
+            $asOf = $availability->ownerHistoryTime($protocol, $now);
 
             return ['id' => $protocol->id, 'number' => $index + 1, 'title' => $protocol->title,
                 'startedOn' => $protocol->started_at?->toDateString(), 'endsOn' => $timing['endsOn'],
@@ -36,7 +39,8 @@ class HorseTrajectoryController extends Controller
                 'advice' => $mine ? ($evaluations->ownerAdvice($record)['outcome'] ?? null) : null,
                 'phases' => $protocol->phases->map(fn ($phase) => ['title' => $phase->title,
                     'weeks' => $phase->weeks->pluck('protocol_week_number')->filter()->sort()->values()->pipe(fn ($w) => $w->isEmpty() ? null : ['from' => $w->first(), 'to' => $w->last()]),
-                    'products' => $phase->supplements->pluck('name')->filter()->unique()->values()->all()])->values()->all()];
+                    'products' => $asOf && $availability->forPhase($protocol, $phase, $asOf)['accessible']
+                        ? $phase->supplements->pluck('name')->filter()->unique()->values()->all() : []])->values()->all()];
         });
 
         // Newest first: the plan running now on top.
@@ -47,9 +51,17 @@ class HorseTrajectoryController extends Controller
     /** The nutrition and care advice of one of the horse's plans, as it was. */
     public function advice(Request $request, Protocol $protocol, HorseDashboard $dashboard)
     {
+        $now = $this->ownerTime($request);
+        $protocol = Protocol::whereKey($protocol->id)->visibleToOwner($now, true)->firstOrFail();
         $this->owned($request, $protocol->horse);
-        abort_unless($protocol->published_at && in_array($protocol->status, ['active', 'paused', 'completed'], true), 404);
 
-        return response()->json(['protocol' => $dashboard->protocol($protocol, CarbonImmutable::now(), preview: true)])->header('Cache-Control', 'private, no-store');
+        return response()->json(['protocol' => $dashboard->ownerAdvice($protocol, $now)])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function ownerTime(Request $request): CarbonImmutable
+    {
+        $data = $request->validate(['timezone' => ['sometimes', 'timezone']]);
+
+        return CarbonImmutable::now($data['timezone'] ?? config('app.timezone'));
     }
 }

@@ -9,6 +9,18 @@ use Carbon\CarbonImmutable;
 /** Calendar-day boundaries, shared by the dashboard and scheduled reminders. */
 class ProtocolPhaseAvailability
 {
+    /** A completed plan stops unlocking phases on its recorded last plan day. */
+    public function ownerHistoryTime(Protocol $protocol, CarbonImmutable $now): ?CarbonImmutable
+    {
+        if ($protocol->status !== 'completed') {
+            return $now;
+        }
+
+        $lastDay = app(ProtocolCompletion::class)->lastPlanDay($protocol);
+
+        return $lastDay ? $now->min(CarbonImmutable::parse($lastDay, $now->timezone)->endOfDay()) : null;
+    }
+
     public function forPhase(Protocol $protocol, ProtocolPhase $phase, CarbonImmutable $now): array
     {
         $weeks = $phase->weeks->pluck('protocol_week_number');

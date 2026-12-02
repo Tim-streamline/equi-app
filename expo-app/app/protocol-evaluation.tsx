@@ -9,26 +9,35 @@ import { Button } from '@/components/ui/Button';
 import { dashboardRequest } from '@/hooks/useHorseDashboard';
 import { accountSession } from '@/lib/account-session';
 import { registerRefreshProtection } from '@/lib/refresh-safety';
-import { EVALUATION_CLOSED_MESSAGE, reconcileEvaluation, evaluationComplete, evaluationDate, evaluationHasExpired, evaluationMoney, horsePossessive, type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
+import { EVALUATION_CLOSED_MESSAGE, EVALUATION_SUBMITTED_MESSAGE, reconcileEvaluation, evaluationComplete, evaluationDate, evaluationHasExpired, evaluationMoney, horsePossessive, type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
 import { useEvaluationClock } from '@/hooks/useEvaluationClock';
 import { HOME_NOTICE_BODY, HOME_NOTICE_LINK, HOME_NOTICE_LABEL, PLAIN_CARD } from '@/components/ui/styles';
 import { HealthEvaluation } from '@/components/evaluation/HealthEvaluation';
+import { EvaluationSubmitConfirmation } from '@/components/evaluation/EvaluationSubmitConfirmation';
+import { useCurrentUserId } from '@/db/hooks';
 
 export default function ProtocolEvaluationScreen() {
-  const { protocolId } = useLocalSearchParams<{ protocolId: string }>();
-  return <EvaluationForm key={protocolId} protocolId={protocolId} />;
+  const { protocolId, userId, horseId } = useLocalSearchParams<{ protocolId: string; userId?: string; horseId?: string }>();
+  const currentUserId = useCurrentUserId();
+  if (userId && !currentUserId) return <ActivityIndicator color="#18BAB0" />;
+  if (userId && userId !== currentUserId) return <SafeAreaView className="flex-1 justify-center gap-4 bg-canvas p-6">
+    <Text accessibilityRole="alert" className={HOME_NOTICE_BODY}>Deze herinnering hoort bij een ander account.</Text>
+    <Button title="Naar Home" onPress={() => router.replace('/(tabs)/(pager)/home')} />
+  </SafeAreaView>;
+  return <EvaluationForm key={protocolId} protocolId={protocolId} reminderHorseId={userId ? horseId : undefined} />;
 }
 
-function EvaluationForm({ protocolId }: { protocolId: string }) {
+function EvaluationForm({ protocolId, reminderHorseId }: { protocolId: string; reminderHorseId?: string }) {
   const [conflicts, setConflicts] = useState<Record<string, string>>({});
   const [data, setData] = useState<ProtocolEvaluationData | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [offer, setOffer] = useState(false), [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [retry, setRetry] = useState(0);
   const pending = useRef(false), generation = useRef(0);
   const now = useEvaluationClock(data?.form ? undefined : data?.discountExpiresAt);
   const expired = evaluationHasExpired(data?.discountExpiresAt, now);
-  const canEdit = !expired && data?.acceptingAnswers !== false;
+  const canEdit = !expired && data?.acceptingAnswers !== false && !data?.submittedAt && !data?.locked;
   const discountActive = !expired && data?.discountEligible;
   usePreventRemove(busy, () => {});
   const dirty = data && Object.keys(data.questions).some(key => (answers[key] ?? '') !== (data.answers[key] ?? ''));
@@ -42,13 +51,15 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
     setError(''); setNotice(''); setData(null); setAnswers({}); setOffer(false);
     if (!protocolId) { setError('Open de evaluatie vanuit je herstelplan.'); return; }
     void dashboardRequest(`/api/protocols/${protocolId}/evaluation`).then((result: ProtocolEvaluationData) => {
-      if (generation.current === current) { setData(result); setAnswers(result.answers ?? {}); }
+      if (generation.current !== current) return;
+      if (reminderHorseId && result.horseId !== reminderHorseId) { setError('Deze herinnering hoort bij een ander paard.'); return; }
+      setData(result); setAnswers(result.answers ?? {});
     }).catch(failure => {
       if (generation.current === current) setError(String(failure).includes('(410)') ? EVALUATION_CLOSED_MESSAGE
         : 'De evaluatie kon niet worden geladen. Controleer je verbinding of probeer het later opnieuw.');
     });
     return () => { generation.current++; };
-  }, [protocolId, retry]);
+  }, [protocolId, reminderHorseId, retry]);
   async function save(submit: boolean) {
     if (!data || !canEdit || pending.current) return;
     if (submit && !evaluationComplete(data.questions, answers)) { setError('Beantwoord alle vragen voordat je de evaluatie verstuurt.'); return; }
@@ -67,12 +78,18 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
       if (String(error).includes('(410)')) {
         setData({ ...data, acceptingAnswers: false });
         setError(EVALUATION_CLOSED_MESSAGE);
+      } else if (String(error).includes('(423)')) {
+        setData({ ...data, locked: true });
+        setError(EVALUATION_SUBMITTED_MESSAGE);
       } else if (String(error).includes('(412)')) {
         setError('Er is al een nieuwere versie van deze evaluatie opgeslagen. Je eigen antwoorden staan nog op dit scherm.');
         try {
           const latest: ProtocolEvaluationData = await dashboardRequest(`/api/protocols/${protocolId}/evaluation`);
           if (!currentForm()) return;
-          if (latest.questionVersion === data.questionVersion) {
+          if (latest.submittedAt) {
+            setData(latest); setAnswers(latest.answers); setConflicts({});
+            setError(EVALUATION_SUBMITTED_MESSAGE);
+          } else if (latest.questionVersion === data.questionVersion) {
             const merged = reconcileEvaluation(data.answers, answers, latest.answers);
             setAnswers(merged.answers); setConflicts(merged.conflicts); setData(latest);
             setError('De laatst opgeslagen antwoorden zijn opgehaald. Controleer je antwoorden en sla opnieuw op.');
@@ -110,12 +127,17 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
           <Text className="font-semi text-[16px] leading-[23px] text-ink">{index + 1}. {question}</Text>
           {key in conflicts && <Text className={HOME_NOTICE_BODY}>Laatst opgeslagen antwoord: {conflicts[key] || '(leeg)'}</Text>}
           <KeyboardTextInput accessibilityLabel={question} editable={!busy && canEdit} multiline numberOfLines={5} textAlignVertical="top" maxLength={5000}
-            value={answers[key] ?? ''} onChangeText={value => setAnswers(previous => ({ ...previous, [key]: value }))}
+            value={answers[key] ?? ''} onChangeText={value => {
+              if (!pending.current && canEdit) setAnswers(previous => ({ ...previous, [key]: value }));
+            }}
             className="min-h-[120px] rounded-xl border border-ink-8 bg-canvas p-3 font-sans text-[15px] leading-[23px] text-ink" />
         </View>)}
-        <Text className="font-sans text-[13px] leading-5 text-ink-70">{!canEdit ? EVALUATION_CLOSED_MESSAGE : data.submittedAt ? 'Je evaluatie is verstuurd. Vul je antwoorden gerust aan en verstuur ze opnieuw om de wijzigingen met je therapeut te delen.' : 'Je kunt eerst een concept opslaan. Pas bij versturen worden je antwoorden zichtbaar voor je therapeut.'}</Text>
-        {canEdit && <Button title={busy ? 'Opslaan…' : data.submittedAt ? 'Gezondheidsevaluatie opnieuw versturen' : 'Verstuur mijn gezondheidsevaluatie'} disabled={busy} onPress={() => void save(true)} />}
-        {canEdit && !data.submittedAt && <Button title="Concept opslaan" variant="ghost" disabled={busy} onPress={() => void save(false)} />}
+        <Text className="font-sans text-[13px] leading-5 text-ink-70">{data.submittedAt || data.locked ? EVALUATION_SUBMITTED_MESSAGE : !canEdit ? EVALUATION_CLOSED_MESSAGE : 'Je kunt eerst een concept opslaan. Pas bij versturen worden je antwoorden zichtbaar voor je therapeut.'}</Text>
+        {canEdit && <Button title={busy ? 'Opslaan…' : 'Verstuur mijn gezondheidsevaluatie'} disabled={busy} onPress={() => {
+          if (evaluationComplete(data.questions, answers)) setConfirming(true);
+          else setError('Beantwoord alle vragen voordat je de evaluatie verstuurt.');
+        }} />}
+        {canEdit && <Button title="Concept opslaan" variant="ghost" disabled={busy} onPress={() => void save(false)} />}
         {!!data.submittedAt && <Pressable accessibilityRole="button" onPress={() => setOffer(true)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>Bekijk de mogelijkheden voor een vervolg →</Text></Pressable>}
       </View>}
       {data && offer && <View className="gap-5">
@@ -140,8 +162,12 @@ function EvaluationForm({ protocolId }: { protocolId: string }) {
         <Text className={HOME_NOTICE_BODY}>Verlengen en betalen kan nog niet via de app. Bespreek het vervolg met je therapeut. Via dit scherm wordt geen aankoop of nieuw traject gestart.</Text>
         <Text className={HOME_NOTICE_BODY}>Neem hiervoor op de gebruikelijke manier contact op met je therapeut en vermeld dat je wilt verlengen.</Text>
         <Button title="Terug naar Home" onPress={() => router.replace('/(tabs)/(pager)/home')} />
-        <Pressable accessibilityRole="button" onPress={() => setOffer(false)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>{canEdit ? 'Bekijk of wijzig je gezondheidsevaluatie →' : 'Bekijk je gezondheidsevaluatie →'}</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => setOffer(false)} className="min-h-[44px] justify-center"><Text className={HOME_NOTICE_LINK}>Bekijk je gezondheidsevaluatie →</Text></Pressable>
       </View>}
     </KeyboardScrollView></KeyboardViewport>
+    <EvaluationSubmitConfirmation open={confirming} onClose={() => setConfirming(false)} onConfirm={() => {
+      setConfirming(false);
+      void save(true);
+    }} />
   </SafeAreaView>;
 }

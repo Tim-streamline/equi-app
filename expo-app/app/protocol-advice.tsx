@@ -5,21 +5,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SubHeader } from '@/components/ui/SubHeader';
 import { Button } from '@/components/ui/Button';
 import { CareAdvice } from '@/components/protocol/CareAdvice';
-import { dashboardRequest } from '@/hooks/useHorseDashboard';
+import { dashboardRequest, deviceTimezone } from '@/hooks/useHorseDashboard';
 import type { DashboardProtocol } from '@/lib/horse-dashboard';
 import { Nutrition } from '@/app/(tabs)/(pager)/protocol';
 
 /** The nutrition and care advice of an earlier plan, to read back ("Bekijk adviezen van toen"). */
 export default function ProtocolAdviceScreen() {
   const { protocolId, horseName } = useLocalSearchParams<{ protocolId: string; horseName?: string }>();
-  const [protocol, setProtocol] = useState<DashboardProtocol | null>(null);
+  type Advice = Pick<DashboardProtocol, 'title' | 'nutrition' | 'management' | 'movement'>;
+  const [protocol, setProtocol] = useState<Advice | null>(null);
   const [tab, setTab] = useState<'voeding' | 'zorg'>('voeding');
   const [error, setError] = useState(''), [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
     setError(''); setProtocol(null);
-    dashboardRequest(`/api/protocols/${protocolId}/advice`)
-      .then((result: { protocol: DashboardProtocol }) => { if (active) setProtocol(result.protocol); })
+    const query = new URLSearchParams({ timezone: deviceTimezone() });
+    dashboardRequest(`/api/protocols/${protocolId}/advice?${query}`)
+      .then((result: { protocol: Advice }) => { if (active) setProtocol(result.protocol); })
       .catch(() => { if (active) setError('De adviezen konden niet worden geladen. Controleer je verbinding en probeer het opnieuw.'); });
     return () => { active = false; };
   }, [protocolId, retry]);

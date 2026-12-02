@@ -19,6 +19,7 @@ export const evaluationDate = (date: string) => shortDate(date, { day: 'numeric'
 export const horsePossessive = (name: string) => `${name}'${/s$/i.test(name) ? '' : 's'}`;
 
 export const EVALUATION_CLOSED_MESSAGE = 'De inzendtermijn voor deze evaluatie is verstreken.';
+export const EVALUATION_SUBMITTED_MESSAGE = 'Je evaluatie is verstuurd en kan niet meer worden aangepast.';
 
 export function evaluationHasExpired(expiresAt: string | null | undefined, now = Date.now()) {
   return Date.parse(expiresAt ?? '') <= now;

@@ -26,11 +26,11 @@ after the user opened it. Stable question IDs, not labels, identify answers.
 
 Only the active horse's owner can read/write their evaluation. Submitted records
 appear in the horse detail page (all protocols grouped together) and protocol
-detail/editor. Drafts are not exposed in the therapist view. The owner can amend
-unlocked submitted answers until the deadline, preserving the original
-submission timestamp and updating the last-saved timestamp. After the deadline
-submitted answers remain readable. The invitation and evaluation reminders use
-the same deadline as the app.
+detail/editor. Drafts are not exposed in the therapist view. The app asks the
+owner to confirm before sending. Submission makes answers and photos
+read-only, and the therapist can still update the advice. Published advice
+stays visible when the automatic advice setting is turned off. The invitation
+and evaluation reminders use the same deadline as the app.
 
 Admin can export submitted evaluations with their answers as PDF from the horse's
 page. Exports use the stored question snapshot, never the live catalog.
@@ -39,5 +39,8 @@ remote document resources are part of the evaluation PDF.
 
 Deployment requires migration `2026_11_18_000004_create_protocol_evaluations.php`
 before the new backend/admin code. It initializes six editable default questions.
+Migration `2026_12_02_000001_record_health_evaluation_advice_publication.php`
+records publication for confirmed and currently visible advice and adds the
+publication timestamp for new evaluations.
 Run `php artisan test --filter=ProtocolEvaluationTest` in the PHP/PostgreSQL
 environment, including PDF generation and authorization checks.

@@ -9,10 +9,11 @@ import { Button } from '@/components/ui/Button';
 import { dashboardRequest } from '@/hooks/useHorseDashboard';
 import { accountSession } from '@/lib/account-session';
 import { registerRefreshProtection } from '@/lib/refresh-safety';
-import { EVALUATION_CLOSED_MESSAGE, evaluationDate, evaluationHasExpired, type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
+import { EVALUATION_CLOSED_MESSAGE, EVALUATION_SUBMITTED_MESSAGE, evaluationDate, evaluationHasExpired, type ProtocolEvaluationData } from '@/lib/protocol-evaluation';
 import { useEvaluationClock } from '@/hooks/useEvaluationClock';
 import { missing, shownAnswers, toggleMulti, visibleQuestions, visibleSteps, type HealthAnswers, type HealthForm, type HealthPhoto, type HealthQuestion, type HealthStep } from '@/lib/health-evaluation';
 import { EvaluationPhotos } from '@/components/evaluation/EvaluationPhotos';
+import { EvaluationSubmitConfirmation } from '@/components/evaluation/EvaluationSubmitConfirmation';
 import { FollowUpOffer } from '@/components/evaluation/FollowUpOffer';
 import { HOME_NOTICE_BODY, HOME_NOTICE_LINK, PLAIN_CARD } from '@/components/ui/styles';
 
@@ -31,6 +32,7 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
   const [index, setIndex] = useState(0);
   const [view, setView] = useState<Screen>(initial.submittedAt ? 'result' : 'form');
   const [showErrors, setShowErrors] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [photos, setPhotos] = useState<HealthPhoto[]>(initial.photos ?? []);
@@ -39,7 +41,7 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
   const scroll = useRef<KeyboardScrollView>(null);
   const now = useEvaluationClock(data.discountExpiresAt);
   const expired = evaluationHasExpired(data.discountExpiresAt, now) || data.acceptingAnswers === false;
-  const canEdit = !expired && !data.locked;
+  const canEdit = !expired && !data.submittedAt && !data.locked;
   usePreventRemove(busy, () => {});
   const dirty = JSON.stringify(shownAnswers(data.form, answers)) !== JSON.stringify(shownAnswers(data.form, saved));
   const refreshReason = busy ? 'Wacht tot je evaluatie is opgeslagen.' : dirty && canEdit ? 'Bewaar je antwoorden of ga terug om ze te verwerpen.' : null;
@@ -50,11 +52,14 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
   const formSteps = steps.filter(s => !s.kind);
   const position = formSteps.indexOf(step);
   const errors = showErrors && canEdit ? missing(step, answers, photoSlots) : [];
-  const set = (id: string, value: HealthAnswers[string] | undefined) => setAnswers(previous => {
-    const next = { ...previous };
-    if (value === undefined) delete next[id]; else next[id] = value;
-    return next;
-  });
+  const set = (id: string, value: HealthAnswers[string] | undefined) => {
+    if (pending.current || !canEdit) return;
+    setAnswers(previous => {
+      const next = { ...previous };
+      if (value === undefined) delete next[id]; else next[id] = value;
+      return next;
+    });
+  };
   const top = () => scroll.current?.scrollTo({ y: 0, animated: false });
 
   async function save(submit: boolean) {
@@ -71,10 +76,11 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
     } catch (failure) {
       const message = String(failure);
       if (message.includes('(410)')) setData(previous => ({ ...previous, acceptingAnswers: false }));
+      if (message.includes('(423)')) setData(previous => ({ ...previous, locked: true }));
       setError(message.includes('(410)') ? EVALUATION_CLOSED_MESSAGE
         : message.includes('(412)') ? 'Er is al een nieuwere versie van deze evaluatie opgeslagen op een ander apparaat. Sluit dit scherm en open de evaluatie opnieuw.'
         : message.includes('(409)') ? 'De vragen zijn intussen aangepast. Sluit dit scherm en open de evaluatie opnieuw.'
-        : message.includes('(423)') ? 'Je gezondheidsevaluatie is al beoordeeld en kan niet meer worden gewijzigd.'
+        : message.includes('(423)') ? EVALUATION_SUBMITTED_MESSAGE
         : message.includes('(422)') ? 'Nog niet alle vragen zijn beantwoord. Controleer je antwoorden en probeer het opnieuw.'
         : 'Opslaan is niet gelukt. Je antwoorden staan nog op dit scherm. Probeer het opnieuw.');
     } finally { pending.current = false; setBusy(false); }
@@ -85,7 +91,7 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
     if (canEdit && missing(step, answers, photoSlots).length) { setShowErrors(true); return; }
     setShowErrors(false); setNotice(''); setError('');
     if (steps[index + 1]?.kind === 'done') {
-      if (canEdit) void save(true);
+      if (canEdit) setConfirming(true);
       else { setView('result'); top(); }
       return;
     }
@@ -114,7 +120,8 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
       {!!error && <View accessibilityRole="alert" className="mb-4 rounded-xl bg-[#FFF0EC] p-4"><Text className={HOME_NOTICE_BODY}>{error}</Text></View>}
       {!!notice && <View accessibilityRole="alert" className="mb-4 rounded-xl bg-mint-50 p-4"><Text className={HOME_NOTICE_BODY}>{notice}</Text></View>}
       {view === 'form' && <View className="gap-4">
-        {expired && error !== EVALUATION_CLOSED_MESSAGE && <Text accessibilityRole="alert" className={HOME_NOTICE_BODY}>{EVALUATION_CLOSED_MESSAGE}</Text>}
+        {data.submittedAt && <Text className={HOME_NOTICE_BODY}>{EVALUATION_SUBMITTED_MESSAGE}</Text>}
+        {expired && !data.submittedAt && error !== EVALUATION_CLOSED_MESSAGE && <Text accessibilityRole="alert" className={HOME_NOTICE_BODY}>{EVALUATION_CLOSED_MESSAGE}</Text>}
         {step.kind === 'intro' ? <Intro data={data} /> : <StepView step={step} answers={answers} errors={errors} set={set} complaints={data.form.complaints}
           photos={photos} onPhotos={setPhotos} protocolId={protocolId} disabled={busy || !canEdit} />}
         {errors.length > 0 && <Text accessibilityRole="alert" className="font-semi text-[14px] text-danger">Beantwoord de gemarkeerde vragen om verder te gaan.</Text>}
@@ -123,11 +130,15 @@ export function HealthEvaluation({ initial, protocolId }: { initial: Data; proto
           disabled={busy || (!canEdit && !data.submittedAt)} onPress={next} />
         {canEdit && step.kind !== 'intro' && !data.submittedAt && <Button title="Concept opslaan en later verdergaan" variant="text" disabled={busy} onPress={() => void save(false)} />}
       </View>}
-      {view === 'result' && <Result data={data} canEdit={canEdit} offerActive={!expired && !!data.offer}
-        onEdit={() => { setIndex(1); setView('form'); top(); }} onOffer={() => { setView('offer'); top(); }} />}
+      {view === 'result' && <Result data={data} expired={expired} offerActive={!expired && !!data.offer}
+        onAnswers={() => { setIndex(1); setView('form'); top(); }} onOffer={() => { setView('offer'); top(); }} />}
       {view === 'offer' && data.offer && <FollowUpOffer offer={data.offer} horse={data.horseName} percent={data.discountPercent}
         basePriceCents={data.basePriceCents} priceCents={data.priceCents} discountUntil={data.discountUntil} discountExpiresAt={data.discountExpiresAt} />}
     </KeyboardScrollView></KeyboardViewport>
+    <EvaluationSubmitConfirmation open={confirming} onClose={() => setConfirming(false)} onConfirm={() => {
+      setConfirming(false);
+      void save(true);
+    }} />
   </SafeAreaView>;
 }
 
@@ -240,18 +251,20 @@ function QuestionView({ question, answers, set, photos, onPhotos, protocolId, di
   </View>;
 }
 
-function Result({ data, canEdit, offerActive, onEdit, onOffer }: { data: Data; canEdit: boolean; offerActive: boolean; onEdit: () => void; onOffer: () => void }) {
+function Result({ data, expired, offerActive, onAnswers, onOffer }: {
+  data: Data; expired: boolean; offerActive: boolean; onAnswers: () => void; onOffer: () => void;
+}) {
   const horse = data.horseName;
   const advice = data.advice;
-  const answersLink = <Pressable accessibilityRole="button" onPress={onEdit} className="min-h-[44px] justify-center">
-    <Text className={HOME_NOTICE_LINK}>{canEdit ? 'Bekijk of wijzig je antwoorden →' : 'Bekijk je antwoorden →'}</Text>
+  const answersLink = <Pressable accessibilityRole="button" onPress={onAnswers} className="min-h-[44px] justify-center">
+    <Text className={HOME_NOTICE_LINK}>Bekijk je antwoorden →</Text>
   </Pressable>;
   if (!advice) return <View className="gap-4">
     <View className="gap-2 rounded-[22px] bg-canvas-2 p-5">
       <Text className="font-semi text-[11px] uppercase tracking-[2px] text-ink-70">Ontvangen</Text>
       <Text className="font-bold text-[24px] leading-[30px] text-ink">Dank je wel! Je evaluatie is ontvangen</Text>
       <Text className="font-sans text-[15px] leading-[23px] text-ink-70">We bekijken je antwoorden zorgvuldig en brengen de gezondheid van {horse} opnieuw in kaart. Je persoonlijke advies staat hier binnenkort voor je klaar. Je ontvangt een melding zodra het er is.</Text>
-      {canEdit && <Text className={HOME_NOTICE_BODY}>Een eventuele vervolgkorting geldt tot en met {evaluationDate(data.discountUntil)}.</Text>}
+      {!expired && <Text className={HOME_NOTICE_BODY}>Een eventuele vervolgkorting geldt tot en met {evaluationDate(data.discountUntil)}.</Text>}
     </View>
     {answersLink}
     <Button title="Terug naar home" onPress={() => router.replace('/(tabs)/(pager)/home')} />

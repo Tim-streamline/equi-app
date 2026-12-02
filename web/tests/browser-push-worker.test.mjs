@@ -59,3 +59,23 @@ test('protocol and credit pushes route to their own account screens', async () =
   assert.equal(w.opened[1], 'https://app.example.test/account/credits');
   assert.equal(w.shown.length, 1);
 });
+
+test('evaluation reminders open the exact horse and protocol for the bound account', async () => {
+  const w = worker();
+  await w.bind(userId);
+  const data = { type: 'evaluation_reminder', userId, horseId: bookingId, protocolId: otherUser };
+  await w.dispatch('push', { data: { json: () => ({ ...payload, data: { ...data, horseId: 'invalid' } }) } });
+  assert.equal(w.shown.length, 0);
+  await w.dispatch('push', { data: { json: () => ({ ...payload, data }) } });
+  assert.equal(w.shown[0].tag, `evaluation_reminder-${data.protocolId}`);
+  const click = { notification: { data, close() {} } };
+  await w.dispatch('notificationclick', click);
+  const url = new URL(w.opened[0]);
+  assert.equal(url.pathname, '/protocol-evaluation');
+  assert.deepEqual(Object.fromEntries(url.searchParams), { protocolId: data.protocolId, horseId: data.horseId, userId });
+
+  await w.bind(otherUser);
+  await w.dispatch('notificationclick', click);
+  assert.equal(w.closed.length, 1);
+  assert.equal(w.opened.length, 1);
+});

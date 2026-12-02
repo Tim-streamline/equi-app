@@ -58,11 +58,11 @@ class ProtocolEvaluation
         return is_array($stored) && ($stored['version'] ?? null) === HealthEvaluationForm::VERSION ? $stored : app(HealthEvaluationForm::class)->definition($protocol);
     }
 
-    /** Whether the owner sees the advice: always once confirmed, and straight after submitting when automatic. */
+    /** A published advice remains visible when automatic publication is switched off. */
     public function adviceVisible(?object $record): bool
     {
         return $record && $record->submitted_at && $record->advice_computed
-            && ($record->advice_confirmed_at || app(HealthEvaluationSettings::class)->get()->auto_advice);
+            && ($record->advice_published_at || $record->advice_confirmed_at);
     }
 
     /**
@@ -205,7 +205,7 @@ class ProtocolEvaluation
         $offerVisible = $version !== 1 && $timing['discountEligible'];
         $discount = $timing['discountEligible'] ? self::FOLLOW_UP_DISCOUNT_PERCENT : 0;
         return $timing + ['protocolId' => $protocol->id, 'horseId' => $protocol->horse_id, 'schemaVersion' => $version,
-            'advice' => $this->ownerAdvice($record), 'locked' => $this->adviceVisible($record),
+            'advice' => $this->ownerAdvice($record), 'locked' => (bool) $record?->submitted_at,
             'horseName' => $protocol->horse->name, 'questions' => $version === 1 ? $questions : (object) [], 'form' => $version === 1 ? null : $questions,
             'questionVersion' => $this->questionVersion($questions),
             // An object also when empty, so the app always gets a map.

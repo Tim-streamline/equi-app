@@ -9,13 +9,14 @@ Bestaande basis: `backend/docs/protocol-evaluations.md`.
 - Opent 14 dagen vóór de geplande einddatum (dag 0). Invullen kan tot en met 7 dagen na die einddatum. Eindigt het traject op 2 december, dan kan de eigenaar invullen van 18 november tot en met 9 december, op Amsterdamse tijd.
 - Vragen met schaal/keuze plus voor/na-vragen per klacht uit de intake (en t.o.v. de vorige evaluatie), gestructureerd opgeslagen voor latere AI-vergelijking. Vragenlijst wordt nog samen vormgegeven.
 - Automatisch advies: **"Paard is stabiel"** of **"Vervolgtraject aanbevolen"**. Systeem slaat berekend en definitief advies op.
-- Testfase: admin-schakelaar "Advies automatisch tonen" staat uit; therapeut bevestigt/past aan, pas daarna ziet de eigenaar het advies en starten de kortingsmails.
+- De eigenaar ziet het advies standaard direct na inzending. Tijdens de testfase kan de admin "Advies automatisch tonen" uitschakelen om nieuwe adviezen eerst te bevestigen. Getoonde adviezen blijven zichtbaar en de therapeut kan ze aanpassen.
 - Bij een zichtbaar vervolgadvies geldt 20% korting tot en met dezelfde laatste dag als voor het inzenden. Voor een traject dat op 2 december eindigt, vervalt de korting op 10 december om 00.00 uur in Amsterdam.
 - Na betaling: vervolgaanvraag, binnen 5 werkdagen gepubliceerd. Voeding en Zorg (incl. beweging) worden overgenomen en kunnen worden aangevuld; Analyse wordt opnieuw ingevuld.
 - Vanaf publicatie gedraagt het vervolg zich precies als een eerste EquiBoost-traject (startknop, bestellijst, meldingen, kaarten, bestaande publicatiemail). De cyclus herhaalt zich per traject.
 - Eerdere trajecten: korte fasesamenvatting onder Account.
 - Na de kortingsweek: weer de gewone EquiBoost-kaart.
-- Na de inzenddeadline krijgen ontbrekende evaluaties het adminlabel "Evaluatie ontbreekt" en verdwijnt hun kaart op Home. Een ingediende evaluatie blijft leesbaar.
+- Na de inzenddeadline verdwijnt de open evaluatie van Home. Het paardenoverzicht toont "Evaluatie ontbreekt" voor het nieuwste gepubliceerde traject. De detailpagina toont ontbrekende evaluaties per traject.
+- Vóór het versturen bevestigt de eigenaar de melding "Je evaluatie wordt verzonden en kan niet meer worden aangepast." Na inzending blijven de antwoorden en foto's leesbaar. De therapeut kan het advies aanpassen.
 - Pop-up bij eerste keer openen van de app zolang de evaluatie openstaat; wegklikbaar, kaart op Home blijft.
 - Betalen: alleen voorbereiden (aanvraagrecord met vaste kortingsprijs en aansluitpunt "betaling bevestigd"); geen eigen betaalsysteem. Verlengknop achter schakelaar; admin-knop "Markeer als betaald (test)".
 - Bij advies "Paard is stabiel": geen kortingsmails.
@@ -101,7 +102,7 @@ EquiApp
 
 ## Kortingsmails
 
-Alleen bij advies "Vervolgtraject aanbevolen" (in de testfase pas na bevestiging), evaluatie ingediend en nog niet verlengd.
+Alleen bij een zichtbaar advies "Vervolgtraject aanbevolen", een ingediende evaluatie en zolang er nog geen vervolgtraject is.
 
 ### Dag 5 na de einddatum — Onderwerp: Geef het herstelproces van [paard] de tijd die nodig is
 

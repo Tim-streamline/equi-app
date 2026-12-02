@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SubHeader } from '@/components/ui/SubHeader';
 import { Button } from '@/components/ui/Button';
 import { useCurrentHorseId, useHorsesByOwner } from '@/db/hooks';
-import { dashboardRequest } from '@/hooks/useHorseDashboard';
+import { dashboardRequest, deviceTimezone } from '@/hooks/useHorseDashboard';
 import { evaluationDate } from '@/lib/protocol-evaluation';
 import { HOME_NOTICE_LINK, PLAIN_CARD } from '@/components/ui/styles';
 
@@ -30,7 +30,8 @@ export default function TrajectoriesScreen() {
     if (!selected?.id) return;
     let active = true;
     setError(''); setData(null);
-    dashboardRequest(`/api/horses/${selected.id}/trajectories`)
+    const query = new URLSearchParams({ timezone: deviceTimezone() });
+    dashboardRequest(`/api/horses/${selected.id}/trajectories?${query}`)
       .then((result: { trajectories: Trajectory[] }) => { if (active) setData({ horseId: selected.id as string, trajectories: result.trajectories }); })
       .catch(() => { if (active) setError('De trajecten konden niet worden geladen. Controleer je verbinding en probeer het opnieuw.'); });
     return () => { active = false; };

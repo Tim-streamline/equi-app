@@ -303,9 +303,7 @@ class HorseDashboard
             'orderedKeys' => array_values($protocol->ordered_product_keys ?? []),
             'orderOnceDaily' => (bool) $protocol->order_once_daily,
             'calendar' => ['month' => $monthDate->format('Y-m'), 'label' => $monthDate->locale('nl')->translatedFormat('F Y'), 'previousMonth' => $monthDate->subMonth()->format('Y-m'), 'nextMonth' => $monthDate->addMonth()->format('Y-m'), 'cells' => $cells],
-            'nutrition' => $this->nutrition->forProtocol($protocol, $answers) + ['advice' => $this->nutritionAdvice($protocol, $manual)],
-            'management' => $this->management($protocol, $manual),
-            'movement' => $this->movement($protocol, $manual),
+            ...$this->adviceContent($protocol, $answers, $manual),
             'analysis' => filled($protocol->analysis?->summary) ? [
                 'summary' => $protocol->analysis->summary,
                 'priorities' => collect($protocol->analysis->focus_points ?? [])->take(4)
@@ -313,6 +311,29 @@ class HorseDashboard
                 'observations' => $protocol->analysis->observations ?? [],
                 'expectationFollowUp' => $protocol->analysis->expectation_follow_up,
             ] : null,
+        ];
+    }
+
+    public function ownerAdvice(Protocol $protocol, CarbonImmutable $now): array
+    {
+        $protocol->loadMissing(['phases.weeks', 'voedingAdviezen', 'managementAdviezen', 'bewegingAdviezen', 'manualAdviezen.phases']);
+        $availability = app(ProtocolPhaseAvailability::class);
+        $asOf = $availability->ownerHistoryTime($protocol, $now);
+        $phases = $protocol->phases->map(fn ($phase) => [
+            'id' => $phase->id,
+            'accessible' => $asOf && $availability->forPhase($protocol, $phase, $asOf)['accessible'],
+        ])->all();
+
+        return ['id' => $protocol->id, 'title' => $protocol->title]
+            + $this->adviceContent($protocol, $this->nutrition->answers($protocol), $this->manualAdvice($protocol, $phases, preview: false));
+    }
+
+    private function adviceContent(Protocol $protocol, array $answers, array $manual): array
+    {
+        return [
+            'nutrition' => $this->nutrition->forProtocol($protocol, $answers) + ['advice' => $this->nutritionAdvice($protocol, $manual)],
+            'management' => $this->management($protocol, $manual),
+            'movement' => $this->movement($protocol, $manual),
         ];
     }
 

@@ -33,7 +33,7 @@ class ProtocolEvaluationPhotoController extends Controller
                 $timing = $service->timingFor($protocol, CarbonImmutable::now(), $record);
                 abort_if($timing['closed'], 410, 'De inzendtermijn voor deze evaluatie is verstreken.');
                 abort_unless($timing['acceptingAnswers'], 422, 'De evaluatie staat niet open.');
-                abort_if($service->adviceVisible($record), 423, 'Je gezondheidsevaluatie is al beoordeeld en kan niet meer worden gewijzigd.');
+                abort_if($record?->submitted_at, 423, 'Je evaluatie is verstuurd en kan niet meer worden aangepast.');
 
                 $path = $file->store('evaluation/'.$protocol->id, 'local');
                 if ($path === false) {
