@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\HealthEvaluationPhotos;
 use App\Support\IntakePhotoPreview;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -164,6 +165,13 @@ class Protocol extends Model
 
             return $heir;
         });
+    }
+
+    protected function performDeleteOnModel()
+    {
+        $paths = HealthEvaluationPhotos::pathsForDeletion(static::whereKey($this->id));
+        parent::performDeleteOnModel();
+        HealthEvaluationPhotos::deleteAfterCommit($paths);
     }
 
     /** The intake this protocol uses: its own, or for a copy the intake of the protocol it was copied from. */

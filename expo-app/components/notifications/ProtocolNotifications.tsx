@@ -8,7 +8,7 @@ import { useDb } from '@/db/provider';
 import { useCurrentUser } from '@/db/hooks';
 import { dashboardRequest, deviceTimezone } from '@/hooks/useHorseDashboard';
 import { accountSession } from '@/lib/account-session';
-import { phaseNotificationRoute, creditNotificationRoute, intakeNotificationRoute } from '@/lib/protocol-notifications';
+import { phaseNotificationRoute, creditNotificationRoute, intakeNotificationRoute, evaluationNotificationRoute } from '@/lib/protocol-notifications';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldPlaySound: true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
@@ -72,7 +72,8 @@ export function ProtocolNotifications() {
     const open = async (response: Notifications.NotificationResponse) => {
       const id = response.notification.request.identifier;
       const route = intakeNotificationRoute(response.notification.request.content.data, currentUserId) ?? phaseNotificationRoute(response.notification.request.content.data, currentUserId, id)
-        ?? creditNotificationRoute(response.notification.request.content.data, currentUserId);
+        ?? creditNotificationRoute(response.notification.request.content.data, currentUserId)
+        ?? evaluationNotificationRoute(response.notification.request.content.data, currentUserId);
       if (!route || handling.current.has(id)) return;
       handling.current.add(id);
       const key = `phase-notification:last:${currentUserId}`;

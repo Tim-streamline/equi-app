@@ -95,6 +95,10 @@ Route::middleware(AuthenticatePowerSyncJwt::class)->group(function () {
     Route::post('/api/horses/{horse}/protocol-start', [HorseDashboardController::class, 'startProtocol']);
     Route::get('/api/protocols/{protocol}/evaluation', [\App\Http\Controllers\ProtocolEvaluationController::class, 'show'])->whereUuid('protocol');
     Route::post('/api/protocols/{protocol}/evaluation', [\App\Http\Controllers\ProtocolEvaluationController::class, 'save'])->whereUuid('protocol')->middleware('throttle:protocol-evaluation');
+    Route::post('/api/protocols/{protocol}/evaluation/photos', [\App\Http\Controllers\ProtocolEvaluationPhotoController::class, 'store'])->whereUuid('protocol')->middleware('throttle:intake-attachment');
+    Route::get('/api/evaluation-photos/{photo}', [\App\Http\Controllers\ProtocolEvaluationPhotoController::class, 'show'])->whereUuid('photo');
+    Route::get('/api/horses/{horse}/trajectories', [\App\Http\Controllers\HorseTrajectoryController::class, 'index']);
+    Route::get('/api/protocols/{protocol}/advice', [\App\Http\Controllers\HorseTrajectoryController::class, 'advice'])->whereUuid('protocol');
 });
 
 Route::middleware(AuthenticatePowerSyncJwt::class)->prefix('api/community')->controller(CommunityController::class)->group(function () {

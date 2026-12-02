@@ -64,7 +64,10 @@ class HorseDeletion
             $paths = array_merge($paths, array_map(IntakePhotoPreview::path(...), $paths));
             // Also the copies on other horses (of test users) that use one of this horse's intakes: the database
             // keeps an intake as long as a protocol uses it.
-            Protocol::query()->where('horse_id', $locked->id)->orWhereIn('intake_booking_id', $bookings->modelKeys())->delete();
+            $protocols = $locked->protocolsForDeletion();
+            $evaluationPaths = HealthEvaluationPhotos::pathsForDeletion(clone $protocols);
+            $protocols->delete();
+            HealthEvaluationPhotos::deleteAfterCommit($evaluationPaths);
             foreach ($bookings as $booking) {
                 // Answers, attachments and reminder deliveries cascade with the intake.
                 // The horse deletion below cascades protocols, intakes and their answers.

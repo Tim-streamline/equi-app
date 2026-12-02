@@ -185,7 +185,8 @@ export type DashboardProtocol = {
 export type HorseProtocolSummary = {
   evaluation?: {
     available: boolean; endsOn: string | null; daysRemaining: number | null; discountUntil: string | null; discountEligible: boolean;
-    /** The owner has sent the evaluation; it can still be amended. */
+    submissionUntil?: string | null; discountExpiresAt?: string | null; acceptingAnswers?: boolean;
+    /** The owner has sent the evaluation. */
     submitted?: boolean;
     /** The therapist closed the plan, possibly before its scheduled end. */
     completed?: boolean;
@@ -261,8 +262,21 @@ export function libraryPath(
   };
 }
 
-/** Recalculate cached phase labels on midnight/resume without exposing unavailable content. */
+/** Recalculate cached phase labels and evaluation availability on midnight/resume. */
 export function dashboardAtTime(data: HorseDashboard, now: Date): HorseDashboard {
+  const expired = (evaluation: HorseProtocolSummary['evaluation']) =>
+    Date.parse(evaluation?.discountExpiresAt ?? '') <= now.getTime();
+  if (data.horseProtocols) {
+    data = { ...data, horseProtocols: data.horseProtocols.map(card => {
+      const evaluation = card.evaluation;
+      if (!evaluation || !expired(evaluation)) return card;
+      return { ...card, evaluation: { ...evaluation, available: evaluation.available && !!evaluation.submitted,
+        acceptingAnswers: false, discountEligible: false } };
+    }) };
+  }
+  if (data.evaluationDrafts) {
+    data = { ...data, evaluationDrafts: data.evaluationDrafts.filter(card => !expired(card.evaluation)) };
+  }
   if (!data.protocol) return data;
   if (data.protocol.preparing) return data;
   const completed = data.protocol.completed;

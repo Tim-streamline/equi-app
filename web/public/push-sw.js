@@ -8,6 +8,9 @@ function route(data) {
   const url = new URL(self.location.origin);
   if (data.type === 'intake_reminder' && identifier(data.bookingId)) {
     url.pathname = '/intake/reminder'; url.searchParams.set('bookingId', data.bookingId); url.searchParams.set('userId', data.userId);
+  } else if (data.type === 'evaluation_reminder' && identifier(data.horseId) && identifier(data.protocolId)) {
+    url.pathname = '/protocol-evaluation';
+    for (const [key, value] of Object.entries({ protocolId: data.protocolId, horseId: data.horseId, userId: data.userId })) url.searchParams.set(key, value);
   } else if (data.type === 'protocol_phase_preview' && identifier(data.horseId) && identifier(data.protocolId) && Array.isArray(data.phaseIds) && data.phaseIds.length && data.phaseIds.every(identifier)) {
     url.pathname = '/protocol';
     for (const [key, value] of Object.entries({ tab: 'kalender', horseId: data.horseId, protocolId: data.protocolId, phaseIds: data.phaseIds.join(','), t: String(Date.now()) })) url.searchParams.set(key, value);

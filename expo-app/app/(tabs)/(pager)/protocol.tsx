@@ -206,18 +206,21 @@ export default function ProtocolListScreen() {
   const purchaseCard = !!horseId && data?.horse.id === horseId && data.showPlusUpsell && (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`Protocol kopen voor ${data.horse.name}`}
+      accessibilityLabel={`Ontdek het EquiBoost traject voor ${data.horse.name}`}
       onPress={() => router.push('/protocol-purchase')}
-      className="rounded-[22px] bg-[#FFF0EC] p-5"
+      className="rounded-[22px] bg-teal-800 p-5"
     >
-      <Text className="font-semi text-[17px] leading-[23px] text-ink">
-        Een persoonlijk protocol voor {data.horse.name}
+      <View className="mb-3 self-start rounded-full bg-white/20 px-2.5 py-1">
+        <Text className="font-semi text-[11px] tracking-[0.5px] text-white">EQUIBOOST</Text>
+      </View>
+      <Text className="font-semi text-[17px] leading-[23px] text-white">
+        Samen werken aan een gezonder paard
       </Text>
-      <Text className="mt-2 text-[14px] leading-[22px] text-ink-70">
-        Koop een persoonlijk protocol voor je paard, afgestemd op jouw paard, zijn klachten en jullie doelen.
+      <Text className="mt-2 text-[14px] leading-[22px] text-teal-50">
+        Geen giswerk meer, maar een duidelijk plan. Met EquiBoost ontvang je een persoonlijk samengesteld herstelplan voor drie maanden, waarmee je stap voor stap en doelgericht werkt aan de gezondheid van {data.horse.name}.
       </Text>
-      <Text className="mt-3 font-semi text-[14px] text-teal-600">
-        Protocol kopen →
+      <Text className="mt-3 font-semi text-[14px] text-white">
+        Ontdek het EquiBoost traject →
       </Text>
     </Pressable>
   );
@@ -225,7 +228,7 @@ export default function ProtocolListScreen() {
   const evaluationLinks = data?.horse.id === horseId && data?.submittedEvaluations?.map(evaluation => (
     <Pressable key={evaluation.id} accessibilityRole="link" className="mt-3 py-2"
       onPress={() => router.push({ pathname: '/protocol-evaluation' as any, params: { protocolId: evaluation.id } })}>
-      <Text className="font-semi text-[14px] text-teal-600">Bekijk of wijzig je evaluatie · {evaluation.title} ({evaluationDate(evaluation.endsOn)})</Text>
+      <Text className="font-semi text-[14px] text-teal-600">Bekijk of wijzig je gezondheidsevaluatie · {evaluation.title} ({evaluationDate(evaluation.endsOn)})</Text>
     </Pressable>
   ));
 
@@ -544,7 +547,7 @@ function LibraryLink({
     </Pressable>
   );
 }
-function Nutrition({
+export function Nutrition({
   nutrition,
   hasPlus,
 }: {

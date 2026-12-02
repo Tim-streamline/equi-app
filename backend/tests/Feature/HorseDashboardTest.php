@@ -407,6 +407,9 @@ class HorseDashboardTest extends TestCase
         $url = '/api/horses/'.$this->horse->id.'/dashboard';
         $this->getJson($url)->assertOk()->assertJsonPath('showPlusUpsell', false);
         $this->protocol->update(['status' => 'completed']);
+        // Until a week after the last day (11 September) the follow-up goes through the health evaluation.
+        $this->getJson($url)->assertOk()->assertJsonPath('protocol.id', $this->protocol->id)->assertJsonPath('showPlusUpsell', false);
+        $this->travelTo(now()->setDate(2026, 9, 19)->setTime(12, 0));
         $this->getJson($url)->assertOk()->assertJsonPath('protocol.id', $this->protocol->id)->assertJsonPath('showPlusUpsell', true);
         // Once the next protocol is bought, its intake takes over and the offer goes away.
         Protocol::create(['horse_id' => $this->horse->id, 'title' => 'Persoonlijk protocol', 'status' => 'draft']);

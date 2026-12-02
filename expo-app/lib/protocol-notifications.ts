@@ -42,3 +42,11 @@ export function intakeNotificationRoute(data: unknown, userId: string) {
   return value.type === 'intake_reminder' && value.userId === userId && typeof value.bookingId === 'string' && /^[a-f0-9-]{36}$/i.test(value.bookingId)
     ? { pathname: '/intake/reminder' as const, params: { bookingId: value.bookingId, userId } } : null;
 }
+
+/** Health evaluation reminders open the evaluation of the plan they were sent for. */
+export function evaluationNotificationRoute(data: unknown, userId: string) {
+  if (!data || typeof data !== 'object') return null;
+  const value = data as { type?: unknown; userId?: unknown; protocolId?: unknown };
+  return value.type === 'evaluation_reminder' && value.userId === userId && typeof value.protocolId === 'string' && /^[a-f0-9-]{36}$/i.test(value.protocolId)
+    ? { pathname: '/protocol-evaluation' as const, params: { protocolId: value.protocolId } } : null;
+}

@@ -75,6 +75,7 @@ function screen(homeUpsell) {
     '@/lib/home-preferences': { seasonalTipVisible: () => false },
     '@/lib/horse-dashboard': {},
     '@/components/home/SeasonalTipCard': { SeasonalTipCard: 'SeasonalTipCard' },
+    '@/components/evaluation/EvaluationPopup': { EvaluationPopup: 'EvaluationPopup' },
     '@/components/ui/ConnectionStatus': { ConnectionStatus: 'ConnectionStatus' },
     '@/components/library/LibraryCard': { LibraryCard: 'LibraryCard' },
     '@/lib/intake/submission': {formatIntakeDate: () => '1 oktober 2026'},
@@ -120,9 +121,9 @@ test('a sent evaluation is offered for review, not asked for again', () => {
   app.summaries.Moos = { evaluation: { available: true, daysRemaining: -40, submitted: true } };
   const tree = app.render();
   assert.ok(!tree.some(n => n?.props?.accessibilityLabel === 'Evalueer de gezondheid van Moos'));
-  const sent = tree.find(n => n?.props?.accessibilityLabel === 'Bekijk of wijzig de evaluatie van Moos');
-  assert.ok(text(sent).includes('Je evaluatie is verstuurd'));
-  assert.ok(text(sent).includes('Bekijk of wijzig je evaluatie →'));
+  const sent = tree.find(n => n?.props?.accessibilityLabel === 'Bekijk de gezondheidsevaluatie van Moos');
+  assert.ok(text(sent).includes('Je gezondheidsevaluatie is verstuurd'));
+  assert.ok(text(sent).includes('Bekijk je gezondheidsevaluatie →'));
   assert.ok(!text(sent).includes('hét moment'));
   sent.props.onPress();
   assert.equal(app.routes.at(-1).pathname, '/protocol-evaluation');

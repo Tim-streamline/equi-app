@@ -329,6 +329,11 @@ function TextAreaField({
 
 /* ---------------------------------------------------------------- RADIO */
 
+/** Options that are only whole numbers counting up by one, such as 0 to 10 (the hint explains the scale). */
+export function isNumberScale(options: string[]) {
+  return options.length >= 5 && options.length <= 11 && options.every((o, i) => /^\d{1,2}$/.test(o) && Number(o) === Number(options[0]) + i);
+}
+
 function RadioField({
   options,
   value,
@@ -338,6 +343,29 @@ function RadioField({
   value?: string;
   onChange: (v: string) => void;
 }) {
+  // A scale such as 0–10 (only short numbers) → one row of square buttons, the same as in the health evaluation.
+  if (isNumberScale(options)) {
+    return (
+      <View>
+        <View className="flex-row gap-1">
+          {options.map((o) => {
+            const active = value === o;
+            return (
+              <Pressable
+                key={o}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                onPress={() => onChange(o)}
+                className={`aspect-square flex-1 items-center justify-center rounded-[10px] border ${active ? 'border-mint-500 bg-mint-50' : 'border-ink-8 bg-white'}`}
+              >
+                <Text className={`font-semi text-[13px] ${active ? 'text-teal-600' : 'text-ink-70'}`}>{o}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    );
+  }
   // ≤4 short labels → horizontal pill row; otherwise stacked rows for legibility.
   const compact = options.length <= 4 && options.every((o) => o.length <= 12);
   if (compact) {

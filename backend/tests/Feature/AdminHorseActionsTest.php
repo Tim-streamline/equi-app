@@ -56,12 +56,16 @@ class AdminHorseActionsTest extends TestCase
         $attachment = IntakeAttachment::create(['booking_id' => $intake->id, 'section_key' => 'paard',
             'field_key' => 'foto', 'name' => 'photo.jpg', 'path' => 'intake/'.$intake->id.'/photo.jpg', 'mime' => 'image/jpeg']);
         Storage::disk('local')->put($attachment->path, 'photo');
+        $evaluationPath = 'evaluation/'.$protocol->id.'/left.jpg';
+        Storage::disk('local')->put($evaluationPath, 'evaluation photo');
+        DB::table('protocol_evaluation_photos')->insert(['id' => (string) \Illuminate\Support\Str::uuid(), 'protocol_id' => $protocol->id,
+            'slot' => 'links', 'path' => $evaluationPath, 'name' => 'left.jpg', 'mime' => 'image/jpeg']);
         DB::table('plus_intake_entitlements')->insert(['user_id' => $this->owner->id, 'horse_id' => $this->horse->id,
             'booking_id' => $intake->id, 'test_bypass' => true, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('intake_reminder_deliveries')->insert(['booking_id' => $intake->id, 'cycle' => 'test', 'destination' => 'test', 'sent_at' => now()]);
         $export = DataExport::create(['user_id' => $this->owner->id, 'horse_id' => $this->horse->id, 'format' => 'pdf', 'requested_at' => now()]);
 
-        return compact('chat', 'intake', 'answer', 'attachment', 'export', 'protocol', 'observation', 'photo', 'share', 'booking', 'scan', 'therapist', 'template');
+        return compact('chat', 'intake', 'answer', 'attachment', 'export', 'protocol', 'observation', 'photo', 'share', 'booking', 'scan', 'therapist', 'template', 'evaluationPath');
     }
 
     public function test_archive_needs_no_reason_and_filters_active_horses_without_losing_data(): void
@@ -107,6 +111,8 @@ class AdminHorseActionsTest extends TestCase
         }
         $this->assertDatabaseMissing('intake_reminder_deliveries', ['booking_id' => $linked['intake']->id]);
         Storage::disk('local')->assertMissing($linked['attachment']->path);
+        Storage::disk('local')->assertMissing($linked['evaluationPath']);
+        $this->assertDatabaseMissing('protocol_evaluation_photos', ['protocol_id' => $linked['protocol']->id]);
         $this->assertDatabaseHas('plus_intake_entitlements', ['user_id' => $this->owner->id,
             'horse_id' => null, 'booking_id' => $linked['intake']->id]);
         // Existing intakes remain usable; deleting a horse still cannot fund a new one.
@@ -147,6 +153,8 @@ class AdminHorseActionsTest extends TestCase
             $this->assertNotNull($linked['answer']->fresh());
             $this->assertNotNull($linked['attachment']->fresh());
             Storage::disk('local')->assertExists($linked['attachment']->path);
+            Storage::disk('local')->assertExists($linked['evaluationPath']);
+            $this->assertDatabaseHas('protocol_evaluation_photos', ['protocol_id' => $linked['protocol']->id]);
             $this->assertDatabaseHas('intake_reminder_deliveries', ['booking_id' => $linked['intake']->id]);
             $this->assertDatabaseHas('plus_intake_entitlements', ['user_id' => $this->owner->id, 'horse_id' => $this->horse->id]);
         } finally {

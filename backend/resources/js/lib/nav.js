@@ -50,7 +50,7 @@ export const navSections = [
         title: 'Content',
         roles: ['content_editor', 'admin'],
         items: [
-            { label: 'Protocol kopen', href: '/admin/plus-page', icon: BookOpen, roles: ['content_editor'] },
+            { label: 'EquiBoost-pagina', href: '/admin/plus-page', icon: BookOpen, roles: ['content_editor'] },
             { label: 'Protocolmaatregelen', href: '/admin/protocol-measures', icon: ListTodo, roles: ['content_editor', 'admin'] },
             { label: 'Library', href: '/admin/library', icon: BookOpen, roles: ['content_editor'] },
             { label: 'Bibliotheekfilters', href: '/admin/library-categories', icon: FolderTree, roles: ['content_editor'] },
@@ -95,7 +95,7 @@ export const navSections = [
             { label: 'Sync health', href: '/admin/sync-health', icon: RadioTower },
             { label: 'Audit log', href: '/admin/audit-log', icon: ScrollText, roles: ['admin'] },
             { label: 'Intakevragen', href: '/admin/intake-questionnaire', icon: ListChecks, roles: ['admin'] },
-            { label: 'Evaluatievragen', href: '/admin/evaluation-questions', icon: ListChecks, roles: ['admin'] },
+            { label: 'Gezondheidsevaluatie', href: '/admin/evaluation-questions', icon: ListChecks, roles: ['admin'] },
             { label: 'Protocol Templates', href: '/admin/protocol-settings', match: '/admin/protocol-settings', icon: SlidersHorizontal, roles: ['admin'] },
             { label: 'Settings', href: '/admin/settings', icon: Settings, roles: ['admin'] },
         ],
