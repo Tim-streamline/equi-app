@@ -14,8 +14,9 @@ class ProtocolPhaseReminders
     {
         $timezone = $protocol->horse->owner?->notificationPreferences?->timezone ?: 'Europe/Amsterdam';
         $dates = [];
+        $clock = ProtocolClock::for($protocol, $now->setTimezone($timezone));
         foreach ($protocol->phases()->with('weeks')->get() as $phase) {
-            $availability = app(ProtocolPhaseAvailability::class)->forPhase($protocol, $phase, $now->setTimezone($timezone));
+            $availability = app(ProtocolPhaseAvailability::class)->forPhase($protocol, $phase, $now->setTimezone($timezone), $clock);
             if ($availability['state'] === 'preview') {
                 $dates[] = CarbonImmutable::parse($availability['availableAt'])->toDateString();
             }
@@ -48,8 +49,11 @@ class ProtocolPhaseReminders
             }
             $now = $now->setTimezone($preferences->timezone ?: 'Europe/Amsterdam');
             $groups = [];
+            // Recorded per phase under its planned date: the projected date moves while a phase catches up.
+            $planned = [];
+            $clock = ProtocolClock::for($protocol, $now);
             foreach ($protocol->phases()->with('weeks')->get() as $phase) {
-                $availability = app(ProtocolPhaseAvailability::class)->forPhase($protocol, $phase, $now);
+                $availability = app(ProtocolPhaseAvailability::class)->forPhase($protocol, $phase, $now, $clock);
                 if ($availability['state'] !== 'preview') {
                     continue;
                 }
@@ -57,7 +61,8 @@ class ProtocolPhaseReminders
                 if ($availableOn !== $groupDate) {
                     continue;
                 }
-                if (DB::table('protocol_phase_reminders')->where('protocol_phase_id', $phase->id)->where('user_id', $owner->id)->where('available_on', $availableOn)->exists()) {
+                $planned[$phase->id] = app(ProtocolPhaseAvailability::class)->plannedAvailableOn($protocol, $phase) ?? $availableOn;
+                if (DB::table('protocol_phase_reminders')->where('protocol_phase_id', $phase->id)->where('user_id', $owner->id)->where('available_on', $planned[$phase->id])->exists()) {
                     continue;
                 }
                 $groups[$availableOn][] = $phase;
@@ -90,7 +95,7 @@ class ProtocolPhaseReminders
                 }
                 foreach ($ids as $id) {
                     DB::table('protocol_phase_reminders')->insert([
-                        'protocol_phase_id' => $id, 'user_id' => $owner->id, 'available_on' => $availableOn,
+                        'protocol_phase_id' => $id, 'user_id' => $owner->id, 'available_on' => $planned[$id],
                         'ticket_id' => $ticket['id'] ?? null, 'sent_at' => $now,
                     ]);
                 }

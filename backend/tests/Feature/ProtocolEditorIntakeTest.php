@@ -289,6 +289,39 @@ class ProtocolEditorIntakeTest extends TestCase
         $this->assertNull($stored->fresh()->published_at);
     }
 
+    public function test_preview_stops_a_product_at_its_maximum_in_the_phase_like_the_customer_plan(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-09-01 12:00', 'Europe/Amsterdam'));
+        $names = fn (array $items) => array_values(array_unique(array_column($items, 'name')));
+        // Heemstwortel: at most 7 days, planned in week 1 and 2. After week 1 it has reached its maximum.
+        \App\Models\Supplement::findOrFail($this->payload['phases'][0]['supplements'][1]['supplement_id'])->update(['max_aantal_in_fase' => 7, 'min_aantal_per_week' => 3]);
+        $payload = ['published' => true, 'start_on' => '2026-09-01'] + $this->payload;
+        $payload['phases'][0]['supplements'][0]['week_numbers'] = [1, 2];
+        $payload['phases'][0]['supplements'][1] = ['aantal_per_week' => 3, 'week_numbers' => [1, 2]] + $payload['phases'][0]['supplements'][1];
+        $this->assertSame(['Gekookt lijnzaad', 'Heemstwortel', 'Psylliumzaad'], $names($this->postJson('/admin/protocols/preview', $payload + ['preview_week' => 1])->assertOk()->json('protocol.today.items')));
+        $this->assertSame(['Gekookt lijnzaad'], $names($this->postJson('/admin/protocols/preview', $payload + ['preview_week' => 2])->assertOk()->json('protocol.today.items')));
+
+        $this->post('/admin/protocols', $payload)->assertSessionHasNoErrors();
+        $protocol = Protocol::firstOrFail();
+        $phase = $protocol->phases()->firstOrFail();
+        foreach ($phase->supplements as $selection) {
+            foreach (range(1, 7) as $day) {
+                \App\Models\ProtocolSupplementIntake::create(['protocol_phase_supplement_id' => $selection->id, 'horse_id' => $this->horse->id,
+                    'date' => '2026-09-0'.$day, 'administration' => 1, 'dosage' => '9 g', 'done' => true]);
+            }
+        }
+        $customer = app(HorseDashboard::class)->protocol($protocol->fresh(), CarbonImmutable::parse('2026-09-08 12:00', 'Europe/Amsterdam'), answers: app(ProtocolNutrition::class)->answers($this->intake->protocol));
+        $this->assertSame(['Gekookt lijnzaad'], $names($customer['today']['items']));
+
+        // The stored selection keeps its own maximum, also after the catalog changed.
+        \App\Models\Supplement::findOrFail($payload['phases'][0]['supplements'][1]['supplement_id'])->update(['max_aantal_in_fase' => null]);
+        $payload['phases'][0]['id'] = $phase->id;
+        foreach ($payload['phases'][0]['supplements'] as $i => $row) {
+            $payload['phases'][0]['supplements'][$i]['id'] = $phase->supplements()->where('supplement_id', $row['supplement_id'])->firstOrFail()->id;
+        }
+        $this->assertSame(['Gekookt lijnzaad'], $names($this->postJson('/admin/protocols/'.$protocol->id.'/preview', $payload + ['preview_week' => 2])->assertOk()->json('protocol.today.items')));
+    }
+
     public function test_preview_matches_published_customer_content_with_overlapping_phases_and_advice(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-09-01 12:00', 'Europe/Amsterdam'));

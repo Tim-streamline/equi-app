@@ -17,10 +17,10 @@ Sources: seven supplied PDF documents, read and first-page visual references ins
 `POST /api/horses/{horse}/weekly-update` saves the due update for the selected protocol and week. The therapist can read submitted updates in Protocolbeheer.
 
 Weekly update rule (`App\Support\ProtocolWeeklyUpdate`):
-- It opens on the update day of a protocol week (`weekly_update_day`, default day 7) and stays open until it is filled in, also after the next week has started.
+- It opens on the configured day of each seven active plan days (`weekly_update_day`, default day 7) and stays open until it is filled in, also after the next week has started.
 - Only the latest week counts: after several missed weeks the owner fills in the latest one, and older weeks lapse.
 - A week is due only if the protocol was active on its update day. The days it leaves and returns to active status both count. Active periods are retained for the life of the plan. For older plans without recorded active periods, known closures still exclude the update.
-- Weekly updates stop three weeks before the end of the plan (week 9 of 12). After that the evaluation follows.
+- Updates continue through the last plan week and any extension. Whole paused days delay the next update. Existing plans retain their historical update numbers from before the plan-clock migration.
 
 `GET /api/weekly-updates` lists the open updates for every horse of the owner. The app shows them at the root (`WeeklyUpdateGate`), one horse at a time, over the whole app. The screen cannot be closed: saving is the way through, and logging out is the only other action. When the app sends `week` and that week has meanwhile lapsed, the server refuses the save, so text is never stored under the wrong week.
 

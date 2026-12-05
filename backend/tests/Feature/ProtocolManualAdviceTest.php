@@ -196,7 +196,8 @@ class ProtocolManualAdviceTest extends TestCase
         $this->assertSame([['Altijd'], [], []], $titles($dashboard->protocol($protocol->fresh(), CarbonImmutable::now())));
 
         $started = CarbonImmutable::today('Europe/Amsterdam');
-        $protocol->forceFill(['started_at' => $started])->save();
+        // A plan only counts its days while it runs.
+        $protocol->forceFill(['status' => 'active', 'started_at' => $started])->save();
         // Opbouw starts in week 3 and opens a week earlier.
         $this->assertSame([['Altijd'], [], ['Bij opstart']], $titles($dashboard->protocol($protocol->fresh(), $started->addDays(6)->setTime(12, 0))));
         $this->assertSame([['Altijd'], ['care:Bij opbouw'], ['Bij opstart']], $titles($dashboard->protocol($protocol->fresh(), $started->addDays(7)->setTime(12, 0))));

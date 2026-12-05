@@ -23,6 +23,7 @@ class ProtocolCompletion
 {
     public function apply(Protocol $protocol): void
     {
+        $this->recordStartWhileStopped($protocol);
         // Older migrations save protocols before this column exists.
         if (! $protocol->isDirty('status') || ! Schema::hasColumn('protocols', 'completed_on')) {
             return;
@@ -31,6 +32,9 @@ class ProtocolCompletion
         $to = $protocol->status;
         if (($from === 'active' || $to === 'active') && Schema::hasColumn('protocols', 'intake_active_periods')) {
             $this->recordActivePeriod($protocol);
+        }
+        if ($protocol->exists && $protocol->started_at && ($from === 'active') !== ($to === 'active') && Schema::hasColumn('protocols', 'paused_periods')) {
+            $this->recordPause($protocol, $from === 'active');
         }
         if ($to === 'archived') {
             return;
@@ -54,6 +58,47 @@ class ProtocolCompletion
             return;
         }
         $protocol->completed_on = CarbonImmutable::now($this->timezone($protocol))->toDateString();
+    }
+
+    /**
+     * A plan that gets its start date while it does not run (draft, paused or completed) has not run yet: its days
+     * are no plan days until it becomes active. Becoming active on or before the start date keeps that date.
+     */
+    private function recordStartWhileStopped(Protocol $protocol): void
+    {
+        if (! $protocol->exists || ! $protocol->started_at || $protocol->getRawOriginal('started_at') !== null || $protocol->status === 'active'
+            || ! Schema::hasColumn('protocols', 'paused_periods')) {
+            return;
+        }
+        $periods = $protocol->paused_periods ?? [];
+        $last = array_key_last($periods);
+        if ($last === null || $periods[$last]['before'] !== null) {
+            $periods[] = ['after' => CarbonImmutable::parse($protocol->started_at->toDateString())->subDay()->toDateString(), 'before' => null];
+            $protocol->paused_periods = $periods;
+        }
+    }
+
+    /**
+     * The plan clock (ProtocolClock) skips the days a plan did not run: the dates strictly between the day it
+     * stopped (paused, completed, archived or back to draft) and the day it runs again. Those two days stay plan
+     * days, so pausing in the evening and resuming the next morning skips nothing.
+     */
+    private function recordPause(Protocol $protocol, bool $stopping): void
+    {
+        $today = CarbonImmutable::now($this->timezone($protocol))->toDateString();
+        $periods = $protocol->paused_periods ?? [];
+        $last = array_key_last($periods);
+        if ($stopping) {
+            if ($last === null || $periods[$last]['before'] !== null) {
+                $periods[] = ['after' => $today, 'before' => null];
+            }
+        } elseif ($last !== null && $periods[$last]['before'] === null) {
+            $periods[$last]['before'] = $today;
+            if (CarbonImmutable::parse($periods[$last]['after'])->addDay()->toDateString() >= $today) {
+                array_pop($periods);
+            }
+        }
+        $protocol->paused_periods = array_values($periods);
     }
 
     /** Keep every active interval for weekly updates. Dose uploads enforce their own seven-day limit. */

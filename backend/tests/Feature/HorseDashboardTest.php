@@ -39,6 +39,8 @@ class HorseDashboardTest extends TestCase
         $this->protocol = $this->horse->protocols()->create([
             'protocol_template_id' => $template->id, 'title' => 'Personal protocol',
             'status' => 'active', 'published_at' => now()->subDay(), 'started_at' => '2026-08-15',
+            // These tests are not about the minimum per week (ProtocolPlanClockTest): every day counts as given.
+            'minimum_gifts_from' => '2027-01-01',
             'total_weeks' => 4, 'current_week' => 1,
         ]);
         foreach ([[1, 2], [3, 4]] as $index => [$start, $end]) {
@@ -1066,17 +1068,19 @@ class HorseDashboardTest extends TestCase
         $this->assertNull($this->openWeeklyWeek($url));
     }
 
-    public function test_weekly_updates_stop_three_weeks_before_the_end_of_the_plan(): void
+    public function test_pre_migration_weekly_updates_stop_three_weeks_before_the_end_of_the_plan(): void
     {
         $url = $this->twelveWeekPlan();
         $this->travelTo(now()->setDate(2026, 10, 16)); // Day 63: the update day of week 9, the last week with an update.
         $this->assertSame(9, $this->openWeeklyWeek($url));
-        $this->travelTo(now()->setDate(2026, 10, 30)); // Day 77, week 11: week 9 is still open until it is filled in.
+        $this->travelTo(now()->setDate(2026, 10, 22)); // Day 69, week 10: week 9 is still open until it is filled in.
         $this->assertSame(9, $this->openWeeklyWeek($url));
-        $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'note' => 'Last update'])->assertOk();
-        $this->assertDatabaseHas('protocol_weekly_updates', ['protocol_id' => $this->protocol->id, 'week_number' => 9]);
+        $this->travelTo(now()->setDate(2026, 10, 23)); // Day 70: the evaluation opens, and an unfilled week 9 lapses.
+        $this->assertNull($this->openWeeklyWeek($url));
+        $this->postJson($url.'/weekly-update', ['protocol_id' => $this->protocol->id, 'note' => 'Too late'])->assertUnprocessable();
         $this->travelTo(now()->setDate(2026, 11, 6)); // Day 84, the update day of week 12: no update, the evaluation follows.
         $this->assertNull($this->openWeeklyWeek($url));
+        $this->assertDatabaseCount('protocol_weekly_updates', 0);
     }
 
     #[TestWith(['completed', 404])]
@@ -1131,14 +1135,14 @@ class HorseDashboardTest extends TestCase
 
     #[TestWith([17, 9])]
     #[TestWith([10, null])]
-    public function test_final_weekly_update_checks_its_original_due_date_after_a_long_pause(int $pauseDay, ?int $expected): void
+    public function test_pre_migration_final_weekly_update_checks_its_original_due_date_after_a_long_pause(int $pauseDay, ?int $expected): void
     {
         $url = $this->twelveWeekPlan();
         $this->travelTo(now()->setDate(2026, 10, $pauseDay));
         $this->protocol->update(['status' => 'paused']);
         $this->travelTo(now()->setDate(2026, 10, 28));
         $this->protocol->refresh()->update(['status' => 'active']);
-        $this->travelTo(now()->setDate(2026, 11, 6)); // Last plan day. Week 9 was due October 16.
+        $this->travelTo(now()->setDate(2026, 10, 29)); // Week 9 was due October 16; the pause moved the evaluation past today.
         $this->assertSame($expected, $this->openWeeklyWeek($url));
     }
 

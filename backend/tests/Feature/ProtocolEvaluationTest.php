@@ -552,7 +552,10 @@ class ProtocolEvaluationTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-11-27 12:00', 'Europe/Amsterdam'));
         $assertOpenPhase();
 
-        $protocol->forceFill(['completed_on' => '2026-11-26'])->save();
+        // Resume the plan so its clock reaches the last phase's preview, then complete it again.
+        $protocol->update(['status' => 'active']);
+        $this->travelTo(CarbonImmutable::parse('2026-11-28 12:00', 'Europe/Amsterdam'));
+        $protocol->update(['status' => 'completed']);
         $this->getJson($adviceUrl)->assertOk()->assertJsonCount(2, 'protocol.movement');
         $this->getJson($listUrl)->assertOk()->assertJsonPath('trajectories.0.phases.1.products', ['Product Laatste fase']);
     }
