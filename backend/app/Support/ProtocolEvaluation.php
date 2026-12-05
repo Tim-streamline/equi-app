@@ -160,6 +160,10 @@ class ProtocolEvaluation
         $lastDay = app(ProtocolCompletion::class)->lastPlanDay($protocol);
         $asOf = $lastDay ? $today->min(CarbonImmutable::parse($lastDay, self::TIMEZONE)) : $today;
         $after = $protocol->started_at && $weeks > 0 ? ProtocolClock::for($protocol, $asOf)->planEnd() : null;
+        // Completed on an unknown day: the clock cannot place the end, so the planned end stands.
+        if ($after && app(ProtocolCompletion::class)->unknownEnd($protocol)) {
+            $after = CarbonImmutable::parse($protocol->started_at->toDateString(), self::TIMEZONE)->addWeeks($weeks)->toDateString();
+        }
         $end = $after ? CarbonImmutable::parse($after, self::TIMEZONE)->subDay() : null;
         $opens = self::opensOn($after);
         $deadline = $end?->addWeek();

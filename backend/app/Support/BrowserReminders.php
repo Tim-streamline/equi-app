@@ -38,7 +38,8 @@ class BrowserReminders
             foreach ($groups as $date => $phases) {
                 $events = [];
                 foreach ($phases as $phase) {
-                    $events['phase:'.$phase->id.':'.$date] = $phase;
+                    // Keyed by the planned date: the projected date moves while the phase before it catches up.
+                    $events['phase:'.$phase->id.':'.(app(ProtocolPhaseAvailability::class)->plannedAvailableOn($protocol, $phase) ?? $date)] = $phase;
                 }
                 $sent += $this->deliver($owner, $events, function ($pending) use ($date, $now, $owner, $protocol) {
                     $names = implode(' en ', array_map(fn ($p) => $p->title, $pending));

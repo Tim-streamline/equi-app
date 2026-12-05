@@ -5,7 +5,7 @@ Welke kruiden er op Vandaag staan, welke fases lopen en welke week de klant ziet
 - het dashboard: Vandaag, de kalender, het weeklabel en de fases;
 - de dag-historie;
 - de controle bij afvinken;
-- de fase-herinneringen en browserherinneringen;
+- de fase-herinneringen en browserherinneringen (één melding per fase, ook als de verwachte startdatum door inhalen of pauzes opschuift);
 - de einddatum en korting van de evaluatie;
 - de weekupdate;
 - `ProtocolTiming`.
@@ -14,6 +14,7 @@ Welke kruiden er op Vandaag staan, welke fases lopen en welke week de klant ziet
 
 1. **Plandagen.** Dagen waarop het plan niet liep, tellen niet mee: gepauzeerd, afgerond, gearchiveerd of terug naar concept. Dat staat in `protocols.paused_periods` en `closed_periods`. Een pauze schuift dus alle fases op.
    - De dag van pauzeren en de dag van hervatten zijn wel plandagen. Wie 's avonds pauzeert en de volgende ochtend hervat, slaat niets over.
+   - Krijgt een plan zijn startdatum terwijl het niet loopt (concept, gepauzeerd of afgerond), dan tellen de dagen vanaf die startdatum pas mee zodra het plan actief wordt. Wordt het op of voor de startdatum actief, dan blijft de startdatum gelden.
    - `ProtocolCompletion::recordPause` houdt dit bij bij elke statuswijziging.
 2. **Fases die tegelijk lopen.** Een fase die volgens de admin begint terwijl de vorige nog loopt ("start na X weken" en X korter dan de vorige fase), begint in haar geplande week. Inhalen in een andere fase verandert daar niets aan.
 3. **Opvolgers.** Een fase die volgens de admin pas begint als de vorige fase is afgelopen ("na de vorige fase", of "start na X weken" en X minstens zo lang als de vorige fase), begint pas als die vorige fase helemaal klaar is, inhalen inbegrepen.
@@ -31,8 +32,13 @@ Welke kruiden er op Vandaag staan, welke fases lopen en welke week de klant ziet
 
    Andere fases lopen ondertussen gewoon door.
 7. **Vandaag verandert vandaag niet.** Wat er op een dag op het schema staat, hangt alleen af van de dagen ervoor. Een vinkje van vandaag telt in de app wel meteen mee in "Geef het nog x dagen".
-8. **De toekomst is een verwachting.** Voor komende dagen gaat de klok ervan uit dat elke dag een plandag is waarop alles wordt gegeven. Daarmee worden de start- en einddatums van fases berekend, en dus ook de meldingen, de kalenderlijnen en de einddatum van de evaluatie.
-9. **De admin-preview** rekent met de ideale situatie: alles gegeven, geen pauzes.
+8. **Later toegevoegd.** Zet de therapeut een kruid op een week nadat het plan is gestart, dan worden de dagen daarvoor niet gevraagd. Bepalend is het moment waarop het kruid op die week is gezet.
+   - Een week die toen al helemaal voorbij was, telt niet mee in het doel van dat kruid en gebruikt niets van het Maximum in fase.
+   - In de week van toevoegen is het minimum hooguit het aantal dagen dat nog over was. Is dat gehaald, dan telt de week als 7 dagen. Anders tellen de gegeven dagen plus de dagen van voor het toevoegen.
+   - De dag van toevoegen zelf telt als een gewone dag.
+   - Wordt een week bij een kruid weggehaald en later opnieuw aangevinkt, dan geldt het nieuwe moment.
+9. **De toekomst is een verwachting.** Voor komende dagen gaat de klok ervan uit dat elke dag een plandag is waarop alles wordt gegeven. Daarmee worden de start- en einddatums van fases berekend, en dus ook de meldingen, de kalenderlijnen en de einddatum van de evaluatie.
+10. **De admin-preview** rekent met de ideale situatie: alles gegeven, geen pauzes.
 
 ## Wat de klant ziet
 

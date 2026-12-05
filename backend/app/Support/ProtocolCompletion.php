@@ -23,6 +23,7 @@ class ProtocolCompletion
 {
     public function apply(Protocol $protocol): void
     {
+        $this->recordStartWhileStopped($protocol);
         // Older migrations save protocols before this column exists.
         if (! $protocol->isDirty('status') || ! Schema::hasColumn('protocols', 'completed_on')) {
             return;
@@ -57,6 +58,24 @@ class ProtocolCompletion
             return;
         }
         $protocol->completed_on = CarbonImmutable::now($this->timezone($protocol))->toDateString();
+    }
+
+    /**
+     * A plan that gets its start date while it does not run (draft, paused or completed) has not run yet: its days
+     * are no plan days until it becomes active. Becoming active on or before the start date keeps that date.
+     */
+    private function recordStartWhileStopped(Protocol $protocol): void
+    {
+        if (! $protocol->exists || ! $protocol->started_at || $protocol->getRawOriginal('started_at') !== null || $protocol->status === 'active'
+            || ! Schema::hasColumn('protocols', 'paused_periods')) {
+            return;
+        }
+        $periods = $protocol->paused_periods ?? [];
+        $last = array_key_last($periods);
+        if ($last === null || $periods[$last]['before'] !== null) {
+            $periods[] = ['after' => CarbonImmutable::parse($protocol->started_at->toDateString())->subDay()->toDateString(), 'before' => null];
+            $protocol->paused_periods = $periods;
+        }
     }
 
     /**

@@ -25,6 +25,9 @@ use Carbon\CarbonImmutable;
  *   every running phase is catching up.
  * - A date's schedule depends only on the days before it: ticking off today never changes today's schedule.
  *   Days before minimum_gifts_from (plans started before this rule) count as given.
+ * - A product put on a week after the plan started (the therapist edits a running plan) is not asked for on the
+ *   days before that: a week that had passed entirely leaves its target, and in the week it was added the
+ *   minimum is at most the days that were left. The days before count along when that week falls short.
  *
  * Past and current dates follow what happened. Later dates are a projection that assumes every coming day is a
  * plan day on which everything is given. The admin preview ($ideal) projects from the start that way.
@@ -61,6 +64,12 @@ class ProtocolClock
     /** @var array<string, int> Days given in the product's current week. */
     private array $weekGiven = [];
 
+    /** @var array<string, int> Days of the product's current week before it was put on that week. */
+    private array $weekExcused = [];
+
+    /** @var array<string, int> Days of weeks that had passed entirely before the product was put on them. */
+    private array $waived = [];
+
     /** @var array<string, true> */
     private array $done = [];
 
@@ -77,7 +86,7 @@ class ProtocolClock
          * In plan order: first and last planned week, the phase it follows (null: it runs alongside), and its
          * products with their planned weeks, minimum and target.
          *
-         * @var array<string, array{first: int, last: int, follows: ?string, products: array<string, array{name: string, weeks: array<int, int>, required: int, target: int}>}>
+         * @var array<string, array{first: int, last: int, follows: ?string, products: array<string, array{name: string, weeks: array<int, int>, from: array<int, ?string>, required: int, target: int}>}>
          */
         private readonly array $phases,
     ) {}
@@ -193,8 +202,13 @@ class ProtocolClock
                         $this->credit[$id] = ($this->credit[$id] ?? 0) + 1;
                         $this->finishIfDone($phaseId, $id);
                     }
-                } elseif (in_array($week, $product['weeks'], true) && $given) {
-                    $this->weekGiven[$id] = ($this->weekGiven[$id] ?? 0) + 1;
+                } elseif (in_array($week, $product['weeks'], true)) {
+                    // Put on this week after this day: the day was never asked for.
+                    if ($ticked !== null && $date < ($product['from'][$week] ?? '')) {
+                        $this->weekExcused[$id] = ($this->weekExcused[$id] ?? 0) + 1;
+                    } elseif ($given) {
+                        $this->weekGiven[$id] = ($this->weekGiven[$id] ?? 0) + 1;
+                    }
                 }
             }
             $day = $this->elapsed - $this->started[$phaseId] + 1;
@@ -202,8 +216,14 @@ class ProtocolClock
                 foreach ($phase['products'] as $id => $product) {
                     if (! isset($this->done[$id]) && in_array($week, $product['weeks'], true)) {
                         $given = $this->weekGiven[$id] ?? 0;
-                        $this->credit[$id] = ($this->credit[$id] ?? 0) + ($given >= $product['required'] ? 7 : $given);
+                        $excused = $this->weekExcused[$id] ?? 0;
+                        if ($excused >= 7) {
+                            $this->waived[$id] = ($this->waived[$id] ?? 0) + 7;
+                        } else {
+                            $this->credit[$id] = ($this->credit[$id] ?? 0) + ($given >= min($product['required'], 7 - $excused) ? 7 : $excused + $given);
+                        }
                         $this->weekGiven[$id] = 0;
+                        $this->weekExcused[$id] = 0;
                         $this->finishIfDone($phaseId, $id);
                     }
                 }
@@ -225,9 +245,17 @@ class ProtocolClock
 
     private function finishIfDone(string $phaseId, string $id): void
     {
-        if (($this->credit[$id] ?? 0) >= $this->phases[$phaseId]['products'][$id]['target']) {
+        if (($this->credit[$id] ?? 0) >= $this->target($phaseId, $id)) {
             $this->done[$id] = true;
         }
+    }
+
+    /** The days a product has to reach: its target without the weeks that had passed before it was put on them. */
+    private function target(string $phaseId, string $id): int
+    {
+        $product = $this->phases[$phaseId]['products'][$id];
+
+        return min($product['target'], 7 * count($product['weeks']) - ($this->waived[$id] ?? 0));
     }
 
     private function allDone(string $phaseId): bool
@@ -261,7 +289,7 @@ class ProtocolClock
         $this->active += $clone->active;
     }
 
-    /** @return array<string, array{first: int, last: int, follows: ?string, products: array<string, array{name: string, weeks: array<int, int>, required: int, target: int}>}> */
+    /** @return array<string, array{first: int, last: int, follows: ?string, products: array<string, array{name: string, weeks: array<int, int>, from: array<int, ?string>, required: int, target: int}>}> */
     private static function phases(Protocol $protocol): array
     {
         $phases = [];
@@ -282,7 +310,12 @@ class ProtocolClock
                 }
                 $planned = 7 * count($numbers);
                 $max = (int) $selection->max_aantal_in_fase;
-                $products[$selection->id] = ['name' => (string) $selection->name, 'weeks' => $numbers,
+                // The day the product was put on each week, in the one timezone the therapists plan in.
+                $from = [];
+                foreach ($selection->weeks as $link) {
+                    $from[(int) $weeks->get($link->protocol_phase_week_id)] = $link->created_at?->toImmutable()->setTimezone(ProtocolEvaluation::TIMEZONE)->toDateString();
+                }
+                $products[$selection->id] = ['name' => (string) $selection->name, 'weeks' => $numbers, 'from' => $from,
                     'required' => min(7, max(0, (int) $selection->min_aantal_per_week)),
                     'target' => $max > 0 ? min($max, $planned) : $planned];
             }
@@ -413,7 +446,7 @@ class ProtocolClock
         foreach ($this->started() ? array_keys($this->catchingUp) : [] as $phaseId) {
             foreach ($this->phases[$phaseId]['products'] as $id => $product) {
                 if (! isset($this->done[$id])) {
-                    $items[] = ['id' => $id, 'name' => $product['name'], 'remaining' => max(1, $product['target'] - ($this->credit[$id] ?? 0))];
+                    $items[] = ['id' => $id, 'name' => $product['name'], 'remaining' => max(1, $this->target($phaseId, $id) - ($this->credit[$id] ?? 0))];
                 }
             }
         }

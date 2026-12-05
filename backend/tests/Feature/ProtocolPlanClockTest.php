@@ -9,11 +9,16 @@ use App\Models\ProtocolPhaseSupplement;
 use App\Models\ProtocolSupplementIntake;
 use App\Models\ProtocolTemplate;
 use App\Models\User;
+use App\Models\WebPushSubscription;
+use App\Support\BrowserPush;
+use App\Support\BrowserReminders;
 use App\Support\ProtocolEvaluation;
+use App\Support\ProtocolPhaseReminders;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonPeriod;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -351,5 +356,139 @@ class ProtocolPlanClockTest extends TestCase
         $this->assertSame(['extended' => true, 'nextWeek' => null, 'items' => [['id' => $this->mariadistel->id, 'name' => 'Mariadistel', 'remaining' => 7]]], $extended['extension']);
         // The evaluation counts from the moved end: everything given from today, the last day is 6 September.
         $this->assertSame('2026-09-06', app(ProtocolEvaluation::class)->timing($this->protocol->fresh(), CarbonImmutable::now('Europe/Amsterdam'))['endsOn']);
+    }
+
+    public function test_a_product_added_to_a_started_plan_counts_from_the_day_it_was_added(): void
+    {
+        $this->give($this->brandnetel, '2026-08-03', '2026-08-16');
+        $this->give($this->kurkuma, '2026-08-03', '2026-08-09');
+        $add = function (string $name, ?int $max = 14) {
+            $phase = $this->protocol->phases()->orderBy('order')->firstOrFail();
+            $herb = $phase->supplements()->create(['name' => $name, 'dosage' => '20 g', 'min_aantal_per_week' => 4, 'max_aantal_in_fase' => $max]);
+            foreach ($phase->weeks as $week) {
+                $herb->weeks()->create(['protocol_phase_week_id' => $week->id]);
+            }
+
+            return $herb;
+        };
+
+        // Day 1 of week 2: a product is added to both weeks of the running phase and never given.
+        $this->on('2026-08-10');
+        $missed = $add('Duizendblad');
+        // Day 5 of week 2, three days left: one is given on all of them, one on a single day, and one with a
+        // maximum of 7 days is given on all of them.
+        $this->on('2026-08-14');
+        $given = $add('Heemstwortel');
+        $short = $add('Zoethout');
+        $capped = $add('Mariadistelzaad', 7);
+        $this->assertContains('Heemstwortel', $this->todayNames($this->dashboard()));
+        $this->give($given, '2026-08-14', '2026-08-16');
+        $this->give($short, '2026-08-14');
+        $this->give($capped, '2026-08-14', '2026-08-16');
+
+        // The days before a product was added are not asked for, the days since count as they went.
+        $this->on('2026-08-17');
+        $extended = $this->dashboard();
+        $this->assertSame('Week 2 van 4 · verlengd', $extended['weekLabel']);
+        $this->assertSame([['id' => $missed->id, 'name' => 'Duizendblad', 'remaining' => 7], ['id' => $short->id, 'name' => 'Zoethout', 'remaining' => 2]],
+            $extended['extension']['items']);
+        $this->assertSame(['Duizendblad', 'Zoethout'], $this->todayNames($extended));
+        $this->assertStringStartsWith('2026-08-24', $this->phase($extended, 1)['startsAt']);
+    }
+
+    public function test_a_week_added_to_a_product_of_a_started_plan_leaves_its_earlier_weeks_as_they_went(): void
+    {
+        // Kurkuma (week 1 only) was given on 2 days. In week 2 the therapist also puts it on week 2.
+        $this->give($this->kurkuma, '2026-08-03', '2026-08-04');
+        $this->give($this->brandnetel, '2026-08-03', '2026-08-16');
+        $this->on('2026-08-12');
+        $week2 = $this->protocol->phases()->orderBy('order')->firstOrFail()->weeks()->where('number', 2)->firstOrFail();
+        $this->kurkuma->weeks()->create(['protocol_phase_week_id' => $week2->id]);
+        $this->kurkuma->update(['max_aantal_in_fase' => 14]);
+        $this->give($this->kurkuma, '2026-08-12', '2026-08-16');
+
+        // Week 1 keeps its 2 days, week 2 counts whole: 5 of the 14 days are left.
+        $this->on('2026-08-17');
+        $this->assertSame([['id' => $this->kurkuma->id, 'name' => 'Kurkuma', 'remaining' => 5]], $this->dashboard()['extension']['items']);
+    }
+
+    public function test_a_plan_completed_on_an_unknown_day_keeps_its_planned_evaluation_dates(): void
+    {
+        // As the plan clock migration leaves a plan completed before completed_on existed, a week before its end.
+        DB::table('protocols')->where('id', $this->protocol->id)->update(['status' => 'completed', 'completed_on' => null,
+            'minimum_gifts_from' => '2026-08-24', 'paused_periods' => json_encode([['after' => '2026-08-24', 'before' => null]])]);
+        $timing = fn () => app(ProtocolEvaluation::class)->timing($this->protocol->fresh(), CarbonImmutable::now('Europe/Amsterdam'));
+
+        $this->on('2026-08-25');
+        $open = $timing();
+        $this->assertSame(['2026-08-30', '2026-09-06', true], [$open['endsOn'], $open['discountUntil'], $open['acceptingAnswers']]);
+        $this->on('2026-09-06');
+        $this->assertTrue($timing()['acceptingAnswers']);
+        $this->on('2026-09-07');
+        $closed = $timing();
+        $this->assertSame(['2026-08-30', '2026-09-06', false, true], [$closed['endsOn'], $closed['discountUntil'], $closed['acceptingAnswers'], $closed['closed']]);
+    }
+
+    public function test_the_next_phase_is_announced_once_while_the_phase_before_it_catches_up(): void
+    {
+        $this->owner->update(['notifications_on' => true]);
+        $this->owner->notificationPreferences()->create(['push_token' => 'ExpoPushToken[test]', 'timezone' => 'Europe/Amsterdam', 'reminder_protocol' => true]);
+        Http::fake(['exp.host/*' => Http::response(['data' => ['status' => 'ok', 'id' => 'ticket']])]);
+        $browser = 0;
+        $this->mock(BrowserPush::class, function ($mock) use (&$browser) {
+            $mock->shouldReceive('destinations')->andReturn(['browser' => new WebPushSubscription]);
+            $mock->shouldReceive('send')->andReturnUsing(function () use (&$browser) {
+                $browser++;
+
+                return true;
+            });
+        });
+        // Brandnetel is 5 days short and is never given while it catches up: every day phase 2 moves a day.
+        $this->give($this->brandnetel, '2026-08-03', '2026-08-04');
+        $this->give($this->kurkuma, '2026-08-03', '2026-08-09');
+        $this->give($this->brandnetel, '2026-08-10', '2026-08-16');
+        $native = 0;
+        foreach (CarbonPeriod::create('2026-08-10', '2026-08-24') as $day) {
+            $this->on($day->toDateString());
+            $native += app(ProtocolPhaseReminders::class)->send($this->protocol->fresh(), CarbonImmutable::now());
+            app(BrowserReminders::class)->protocol($this->protocol->fresh(), CarbonImmutable::now());
+        }
+
+        $this->assertSame(1, $native);
+        Http::assertSentCount(1);
+        $this->assertSame(1, $browser);
+        // Recorded under the planned date (a week before week 3), as reminders sent before the plan clock were.
+        $this->assertSame(['2026-08-10'], DB::table('protocol_phase_reminders')->pluck('available_on')->map(fn ($date) => substr((string) $date, 0, 10))->all());
+        $phase2 = $this->protocol->phases()->orderBy('order')->skip(1)->firstOrFail();
+        $this->assertTrue(DB::table('browser_reminder_deliveries')->where('event_key', hash('sha256', 'phase:'.$phase2->id.':2026-08-10'))->exists());
+    }
+
+    public function test_a_plan_given_its_start_date_while_it_does_not_run_starts_counting_when_it_becomes_active(): void
+    {
+        DB::table('protocols')->where('id', $this->protocol->id)->update(['status' => 'paused', 'started_at' => null]);
+        $this->protocol->fresh()->update(['started_at' => '2026-08-03']);
+
+        $this->on('2026-08-20');
+        $this->assertSame(1, $this->dashboard()['currentWeek']);
+        $this->protocol->fresh()->update(['status' => 'active']);
+        $today = $this->dashboard();
+        $this->assertSame('Week 1 van 4', $today['weekLabel']);
+        $this->assertSame(1, $today['currentDay']);
+        $this->assertNull($today['extension']);
+        $this->assertSame(['Brandnetel', 'Kurkuma'], $this->todayNames($today));
+        $this->assertStringStartsWith('2026-09-03', $this->phase($today, 1)['startsAt']);
+    }
+
+    public function test_a_start_date_given_to_a_plan_that_runs_before_that_day_is_kept(): void
+    {
+        DB::table('protocols')->where('id', $this->protocol->id)->update(['status' => 'draft', 'started_at' => null]);
+        $this->on('2026-07-30');
+        $this->protocol->fresh()->update(['started_at' => '2026-08-03']);
+        $this->on('2026-08-01');
+        $this->protocol->fresh()->update(['status' => 'active']);
+        $this->assertSame([], $this->protocol->fresh()->paused_periods);
+
+        $this->on('2026-08-10');
+        $this->assertSame(8, $this->dashboard()['currentDay']);
     }
 }

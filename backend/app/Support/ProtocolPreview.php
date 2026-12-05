@@ -59,7 +59,7 @@ class ProtocolPreview
             foreach ($row['supplements'] as $selection) {
                 $source = $snapshot?->supplements->firstWhere('id', $selection['id'] ?? null)
                     ?? $definition->supplements->firstWhere('id', $selection['supplement_id']);
-                $item = new ProtocolPhaseSupplement($source->only(['name', 'description', 'supplement_type', 'dosis_type', 'dosis', 'unit', 'administrations_per_day']));
+                $item = new ProtocolPhaseSupplement($source->only(['name', 'description', 'supplement_type', 'dosis_type', 'dosis', 'unit', 'administrations_per_day', 'max_aantal_in_fase', 'min_aantal_per_week']));
                 $item->id = $selection['id'] ?? (string) Str::uuid();
                 $item->supplement_id = $source instanceof \App\Models\Supplement ? $source->id : $source->supplement_id;
                 $item->setRelation('supplement', $source instanceof \App\Models\Supplement ? $source : $source->supplement);

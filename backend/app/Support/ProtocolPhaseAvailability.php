@@ -21,6 +21,19 @@ class ProtocolPhaseAvailability
         return $lastDay ? $now->min(CarbonImmutable::parse($lastDay, $now->timezone)->endOfDay()) : null;
     }
 
+    /**
+     * The date a phase becomes available as planned: a week before its first planned week, in calendar weeks from
+     * the start. Reminders are sent once per phase for this date, also when pauses or catching up move the
+     * projected date day by day.
+     */
+    public function plannedAvailableOn(Protocol $protocol, ProtocolPhase $phase): ?string
+    {
+        $first = (int) ($phase->weeks->min('protocol_week_number') ?? $phase->week_start ?? 0);
+
+        return $protocol->started_at && $first > 0
+            ? CarbonImmutable::parse($protocol->started_at->toDateString())->addWeeks($first - 1)->subWeek()->toDateString() : null;
+    }
+
     public function forPhase(Protocol $protocol, ProtocolPhase $phase, CarbonImmutable $now, ?ProtocolClock $clock = null): array
     {
         $clock ??= ProtocolClock::for($protocol, $now);
