@@ -326,7 +326,7 @@ class ProtocolEvaluationTest extends TestCase
     public function test_offer_uses_current_admin_price_and_never_creates_a_purchase_or_protocol(): void
     {
         $protocol = $this->plan();
-        PlusPage::create(['id' => PlusPage::PAGE_ID, 'content' => PlusPage::defaults(), 'protocol_price_cents' => 14700]);
+        PlusPage::current()->update(['protocol_price_cents' => 14700]);
         $this->owner($protocol->horse->owner_id);
         $this->getJson($this->url($protocol))->assertOk()->assertJsonPath('priceCents', 14700)->assertJsonPath('discountPercent', 0);
         $this->submit($protocol, ['general' => 'Sterk verslechterd'])->assertOk()->assertJsonPath('priceCents', 11760)->assertJsonPath('discountPercent', 20);

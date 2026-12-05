@@ -160,9 +160,8 @@ class ShelbyChatTest extends TestCase
 
     public function test_shelby_answers_equiboost_customers_with_the_faq_they_see_in_the_app(): void
     {
-        $content = PlusPage::defaults();
-        $content['memberFaqs'] = [['question' => 'Mag ik een dag overslaan?', 'answer' => 'Eigen antwoord van Shelley.']];
-        PlusPage::create(['id' => PlusPage::PAGE_ID, 'content' => $content]);
+        $page = PlusPage::current();
+        $page->update(['content' => ['memberFaqs' => [['question' => 'Mag ik een dag overslaan?', 'answer' => 'Eigen antwoord van Shelley.']]] + $page->content]);
         $this->openAiSays('Goed dat je het vraagt.');
         app(ShelbyAssistant::class)->answer('Mag ik een dag overslaan?', [], $this->horse, true);
         app(ShelbyAssistant::class)->answer('Wat is EquiBoost?', [], $this->horse, false);

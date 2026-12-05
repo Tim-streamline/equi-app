@@ -21,18 +21,15 @@ class PlusPageController extends Controller
         if (is_string($request->input('content'))) {
             $request->merge(['content' => json_decode($request->input('content'), true)]);
         }
-        $defaults = PlusPage::defaults();
-        $rules = ['protocol_price_cents' => ['sometimes', 'required', 'integer', 'min:1', 'max:10000000'], 'content' => ['required', 'array:'.implode(',', array_keys($defaults))],
+        $rules = ['protocol_price_cents' => ['sometimes', 'required', 'integer', 'min:1', 'max:10000000'], 'content' => ['required', 'array:'.implode(',', PlusPage::fields())],
             'hero' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'portrait' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'remove_portrait' => ['boolean']];
-        foreach ($defaults as $key => $value) {
-            if (is_string($value)) $rules['content.'.$key] = ['required', 'string', 'max:5000'];
-        }
+        foreach (PlusPage::TEXT_FIELDS as $key) $rules['content.'.$key] = ['required', 'string', 'max:5000'];
         $rules['content.reviewsAreExamples'] = ['required', 'boolean'];
         // Leaving the video title empty hides the video on the EquiBoost FAQ page.
         $rules['content.memberFaqVideoTitle'] = ['present', 'nullable', 'string', 'max:500'];
-        foreach (['steps' => ['title', 'body'], 'reviews' => ['title', 'quote', 'name'], 'faqs' => ['question', 'answer'], 'memberFaqs' => ['question', 'answer']] as $key => $fields) {
+        foreach (PlusPage::LIST_FIELDS as $key => $fields) {
             $rules['content.'.$key] = ['present', 'array', 'list', 'max:20'];
             $rules['content.'.$key.'.*'] = ['array:'.implode(',', $fields)];
             foreach ($fields as $field) $rules['content.'.$key.'.*.'.$field] = ['required', 'string', 'max:5000'];
@@ -50,8 +47,7 @@ class PlusPageController extends Controller
                 if ($request->hasFile($kind)) $created[$kind.'_path'] = $request->file($kind)->store('plus-page', 'local');
             }
             DB::transaction(function () use ($data, $created, &$removed) {
-                // Seed once, then serialize edits to the singleton row.
-                PlusPage::query()->insertOrIgnore(['id' => PlusPage::PAGE_ID, 'content' => json_encode(PlusPage::defaults()), 'created_at' => now(), 'updated_at' => now()]);
+                // Serialize edits to the singleton row (written by its migration).
                 $page = PlusPage::whereKey(PlusPage::PAGE_ID)->lockForUpdate()->firstOrFail();
                 $before = $page->only(['content', 'hero_path', 'portrait_path', 'protocol_price_cents']);
                 $page->content = $data['content'];

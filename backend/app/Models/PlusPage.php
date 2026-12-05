@@ -12,14 +12,27 @@ class PlusPage extends Model
     protected $guarded = [];
     protected function casts(): array { return ['content' => 'array']; }
 
-    public static function defaults(): array
+    /**
+     * The fields of `content`. The texts themselves live only in the database: the migration
+     * 2026_11_29_000001_store_protocol_page_content_in_database wrote the page, and the admin edits it.
+     */
+    public const TEXT_FIELDS = ['homeTitle', 'homeBody', 'homeButton', 'pageTitle', 'heroLabel', 'heroTitle', 'heroBody', 'price', 'period',
+        'pricePeriod', 'heroButton', 'stepsTitle', 'stepsButton', 'guideTitle', 'guideBody', 'guideSignature', 'reviewsTitle', 'priceButton',
+        'priceNote', 'closingLabel', 'closingTitle', 'closingBody', 'closingButton', 'confirmationTitle', 'confirmationPlan',
+        'confirmationProtocol', 'confirmationButton', 'welcomeTitle', 'welcomeBody', 'memberFaqTitle', 'memberFaqBody'];
+
+    /** Lists of items, with the fields of each item. */
+    public const LIST_FIELDS = ['steps' => ['title', 'body'], 'reviews' => ['title', 'quote', 'name'], 'faqs' => ['question', 'answer'], 'memberFaqs' => ['question', 'answer']];
+
+    /** Every key of `content`: the texts, the lists, the benefits, whether the reviews are examples and the FAQ video title. */
+    public static function fields(): array
     {
-        return json_decode(file_get_contents(resource_path('plus/content.json')), true, flags: JSON_THROW_ON_ERROR);
+        return [...self::TEXT_FIELDS, ...array_keys(self::LIST_FIELDS), 'benefits', 'reviewsAreExamples', 'memberFaqVideoTitle'];
     }
 
     public static function current(): self
     {
-        return static::find(self::PAGE_ID) ?? new static(['id' => self::PAGE_ID, 'content' => static::defaults()]);
+        return static::findOrFail(self::PAGE_ID);
     }
 
     public function payload(): array
@@ -27,7 +40,7 @@ class PlusPage extends Model
         $heroVersion = substr(hash('sha256', $this->hero_path ?? 'bundled-v1'), 0, 16);
         $portraitVersion = substr(hash('sha256', $this->portrait_path ?? ''), 0, 16);
         $priceCents = (int) ($this->protocol_price_cents ?? 14700);
-        $content = array_replace(static::defaults(), $this->content, ['price' => '€ '.number_format($priceCents / 100, $priceCents % 100 === 0 ? 0 : 2, ',', '.')]);
+        $content = array_replace($this->content, ['price' => '€ '.number_format($priceCents / 100, $priceCents % 100 === 0 ? 0 : 2, ',', '.')]);
         return ['protocolPriceCents' => $priceCents,
             'content' => $content,
             'memberFaqVideo' => static::libraryItemTitled($content['memberFaqVideoTitle'] ?? null),

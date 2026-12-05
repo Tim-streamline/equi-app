@@ -631,9 +631,6 @@ class HorseDashboardTest extends TestCase
 
     public function test_home_promotion_defaults_and_admin_edits_reach_the_dashboard(): void
     {
-        $content = \App\Models\PlusPage::defaults();
-        unset($content['homeTitle'], $content['homeBody'], $content['homeButton']);
-        \App\Models\PlusPage::create(['id' => \App\Models\PlusPage::PAGE_ID, 'content' => $content]);
         $url = '/api/horses/'.$this->horse->id.'/dashboard';
         $this->getJson($url)->assertOk()
             ->assertJsonPath('homeUpsell.title', 'Twijfel je wat jouw paard écht nodig heeft?')
